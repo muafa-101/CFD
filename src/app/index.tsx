@@ -16,7 +16,8 @@ import { router, useFocusEffect } from "expo-router";
 import { useLocationTracking } from "@/hooks/useLocationTracking";
 import { useJustInTimePermissions } from "@/hooks/useJustInTimePermissions";
 import { haversineDistance, formatDistance } from "@/utils/haversine";
-import { DUMMY_REPORTS, formatRelativeTime } from "@/data/reports";
+import { Report, loadReportsWithCache, formatRelativeTime } from "@/data/reports";
+import {supabase} from "@/lib/supabase"
 import {
   initDefaultCredentialsIfNeeded,
   maskNIK,
@@ -50,6 +51,35 @@ export default function LandingPage() {
   const [offlineReports, setOfflineReports] = useState<LocalReport[]>([]);
   const [sandboxStats, setSandboxStats] = useState<SandboxStats | null>(null);
   const [isHardwareBacked, setIsHardwareBacked] = useState(false);
+  const [supabaseReports, setSupabaseReports] = useState<Report[]>([]);
+
+  const loadReports = useCallback(async () => {
+    const result = await loadReportsWithCache();
+    setSupabaseReports(result.reports);
+  }, []);
+
+  useFocusEffect(
+      useCallback(() => {
+        loadReports();
+      }, [loadReports])
+  );
+
+  useEffect(() => {
+    const channel = supabase
+        .channel('public-reports-realtime')
+        .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'reports' },
+            () => {
+              loadReports();
+            }
+        )
+        .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [loadReports]);
 
   // Modal State
   const [showSecureModal, setShowSecureModal] = useState(false);
@@ -148,7 +178,7 @@ export default function LandingPage() {
       mediaFilename: r.mediaFilename,
       mediaSize: r.mediaSize,
     })),
-    ...DUMMY_REPORTS.map((r) => ({
+    ...supabaseReports.map((r) => ({
       ...r,
       isOffline: false,
       authorNIKMasked: undefined,

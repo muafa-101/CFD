@@ -1,7 +1,12 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {supabase} from "@/lib/supabase";
+
 /**
  * Data dummy untuk laporan kejadian di kota.
  * Digunakan sebagai contoh tampilan di landing page.
  */
+
+const REPORTS_CACHE_KEY = '@supabase_reports_cache_v1';
 
 export interface Report {
   id: string;
@@ -13,33 +18,76 @@ export interface Report {
   imageUri?: string;
 }
 
-// Data laporan dummy — lokasi di sekitar Jakarta
-export const DUMMY_REPORTS: Report[] = [
-  {
-    id: '1',
-    title: 'Pohon Rubuh',
-    description: 'Pohon besar tumbang menghalangi jalan utama di depan kantor kecamatan.',
-    latitude: -6.2088,
-    longitude: 106.8456,
-    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000), // 2 jam lalu
-  },
-  {
-    id: '2',
-    title: 'Kebakaran',
-    description: 'Kebakaran terjadi di pemukiman padat penduduk, api berasal dari konsleting listrik.',
-    latitude: -6.2120,
-    longitude: 106.8500,
-    createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000), // Kemarin
-  },
-  {
-    id: '3',
-    title: 'Jembatan Rubuh',
-    description: 'Jembatan penyeberangan pejalan kaki rubuh akibat hujan deras semalam.',
-    latitude: -6.2050,
-    longitude: 106.8430,
-    createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000), // 2 hari lalu
-  },
-];
+export async function fetchReportsFromSupabase(): Promise<Report[]> {
+  const { data, error } = await supabase
+      .from('reports')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    createdAt: new Date(row.created_at),
+    imageUri: row.image_uri ?? undefined,
+  }));
+}
+
+export async function loadReportsWithCache(): Promise<{
+  reports: Report[];
+  usingCache: boolean;
+}> {
+  try {
+    // 1. Online: fetch fresh rows and save to cache
+    const freshReports = await fetchReportsFromSupabase();
+    await AsyncStorage.setItem(REPORTS_CACHE_KEY, JSON.stringify(freshReports));
+
+    return {
+      reports: freshReports,
+      usingCache: false,
+    };
+  } catch (err) {
+    // 2. Offline / error: read directly from AsyncStorage cache
+    console.warn('Offline or fetch failed, reading from cache:', err);
+
+    const rawCache = await AsyncStorage.getItem(REPORTS_CACHE_KEY);
+    if (!rawCache) {
+      return { reports: [], usingCache: true };
+    }
+
+    const cachedReports: Report[] = JSON.parse(rawCache).map((item: any) => ({
+      ...item,
+      createdAt: new Date(item.createdAt),
+    }));
+
+    return {
+      reports: cachedReports,
+      usingCache: true,
+    };
+  }
+}
+
+export async function createReportInSupabase(
+    report: Omit<Report, 'id' | 'createdAt'>
+): Promise<void> {
+  const { error } = await supabase.from('reports').insert({
+    title: report.title,
+    description: report.description,
+    latitude: report.latitude,
+    longitude: report.longitude,
+    image_uri: report.imageUri ?? null,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
 
 /**
  * Memformat waktu relatif dari tanggal pembuatan laporan.

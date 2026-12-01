@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import {useState, useEffect, useMemo, useRef} from "react";
 import {
   View,
   Text,
@@ -29,6 +29,16 @@ import {
   deleteMediaFromSandbox,
   formatBytes,
 } from "@/services/sandboxStorage";
+import { createReportInSupabase } from '@/data/reports';
+import {distinctUntilChanged, Subject, Subscription} from "rxjs";
+
+interface ReportPayload {
+  title: string;
+  description: string;
+  latitude: number;
+  longitude: number;
+  imageUri?: string;
+}
 
 /**
  * Pertemuan 10: Milestone 2 — Offline-First Architecture & Secure Storage Integration
@@ -41,6 +51,8 @@ import {
 export default function ReportPage() {
   const { requestLocationJIT, requestCameraJIT, requestMediaLibraryJIT } =
     useJustInTimePermissions();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitSubject$ = useMemo(() => new Subject<ReportPayload>(), []);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -59,6 +71,71 @@ export default function ReportPage() {
     latitude: number;
     longitude: number;
   } | null>(null);
+
+  useEffect(() => {
+    const sub: Subscription = submitSubject$
+        .pipe(
+            distinctUntilChanged((prev, curr) => {
+              const prevKey = `${prev.title}|${prev.description}|${prev.latitude}|${prev.longitude}|${prev.imageUri ?? ''}`;
+              const currKey = `${curr.title}|${curr.description}|${curr.latitude}|${curr.longitude}|${curr.imageUri ?? ''}`;
+              return prevKey === currKey;
+            })
+        )
+        .subscribe(async (payload) => {
+          try {
+            setIsSubmitting(true);
+
+            await createReportInSupabase(payload);
+
+            setTitle('');
+            setDescription('');
+            setMediaUri(null);
+
+            Alert.alert('Berhasil', 'Laporan berhasil disimpan secara online.', [
+              {
+                text: 'OK',
+                onPress: () => router.back(),
+              },
+            ]);
+          } catch (err: any) {
+            console.error('Submit online error:', err);
+            Alert.alert(
+                'Gagal Menyimpan',
+                err?.message || 'Terjadi kesalahan saat menyimpan laporan ke server.'
+            );
+          } finally {
+            setIsSubmitting(false);
+          }
+        });
+
+    return () => {
+      sub.unsubscribe();
+      submitSubject$.complete();
+    };
+  }, [submitSubject$]);
+
+  // Submit to supabase
+  const handleSubmitOnline = async () => {
+    if (isSubmitting) return;
+
+    if (!title.trim() || !description.trim()) {
+      Alert.alert('Data Belum Lengkap', 'Judul dan deskripsi laporan wajib diisi.');
+      return;
+    }
+
+    if (!capturedCoords) {
+      Alert.alert('Lokasi Kosong', 'Pastikan lokasi laporan sudah diambil.');
+      return;
+    }
+
+    submitSubject$.next({
+      title: title.trim(),
+      description: description.trim(),
+      latitude: capturedCoords.latitude,
+      longitude: capturedCoords.longitude,
+      imageUri: mediaUri ?? undefined,
+    });
+  };
 
   // Muat kredensial pelapor dari hardware-backed SecureStore
   useEffect(() => {
@@ -376,6 +453,18 @@ export default function ReportPage() {
           maxLength={1000}
         />
       </View>
+
+      {/* Tombol Simpan Laporan Online */}
+      <TouchableOpacity
+          style={[styles.submitButton, isSubmitting && { opacity: 0.6 }]}
+          activeOpacity={0.8}
+          onPress={handleSubmitOnline}
+          disabled={isSubmitting}
+      >
+        <Text style={styles.submitButtonText}>
+          {isSubmitting ? 'MENYIMPAN...' : 'SIMPAN LAPORAN ONLINE'}
+        </Text>
+      </TouchableOpacity>
 
       {/* Tombol Simpan Laporan Offline */}
       <TouchableOpacity
