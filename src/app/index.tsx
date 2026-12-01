@@ -5,19 +5,26 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   Platform,
   Modal,
   Alert,
 } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { router, useFocusEffect } from "expo-router";
 import { useLocationTracking } from "@/hooks/useLocationTracking";
 import { useJustInTimePermissions } from "@/hooks/useJustInTimePermissions";
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import { haversineDistance, formatDistance } from "@/utils/haversine";
 import { Report, loadReportsWithCache, formatRelativeTime } from "@/data/reports";
-import {supabase} from "@/lib/supabase"
+import { supabase } from "@/lib/supabase";
+import {
+  AnimatedPressableScale,
+  AnimatedCardEntrance,
+  AnimatedPulseDot,
+} from "@/components/AnimatedUI";
+import { MapSkeleton, ReportListSkeleton } from "@/components/SkeletonLoader";
 import {
   initDefaultCredentialsIfNeeded,
   maskNIK,
@@ -46,16 +53,23 @@ export default function LandingPage() {
   const { location, errorMsg, isTracking, distanceInterval, startTracking } =
     useLocationTracking();
   const { requestLocationJIT } = useJustInTimePermissions();
+  const { useTwoColumns, horizontalPadding, mapHeight } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
 
   const [userCreds, setUserCreds] = useState<UserCredentials | null>(null);
   const [offlineReports, setOfflineReports] = useState<LocalReport[]>([]);
   const [sandboxStats, setSandboxStats] = useState<SandboxStats | null>(null);
   const [isHardwareBacked, setIsHardwareBacked] = useState(false);
   const [supabaseReports, setSupabaseReports] = useState<Report[]>([]);
+  const [isLoadingReports, setIsLoadingReports] = useState(true);
 
   const loadReports = useCallback(async () => {
-    const result = await loadReportsWithCache();
-    setSupabaseReports(result.reports);
+    try {
+      const result = await loadReportsWithCache();
+      setSupabaseReports(result.reports);
+    } finally {
+      setIsLoadingReports(false);
+    }
   }, []);
 
   useFocusEffect(
@@ -202,254 +216,278 @@ export default function LandingPage() {
   });
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
-      showsVerticalScrollIndicator={false}
-    >
-      {/* ===== Deliverable 1: Informasi User & Status SecureStore ===== */}
-      <TouchableOpacity
-        style={styles.userCard}
-        activeOpacity={0.85}
-        onPress={() => setShowSecureModal(true)}
+    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={[
+          styles.contentContainer,
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingTop: 16,
+            paddingBottom: Math.max(insets.bottom + 24, 36),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
       >
-        <View style={styles.userAvatar}>
-          <Text style={styles.userAvatarText}>👤</Text>
-        </View>
-        <View style={styles.userInfo}>
-          <View style={styles.userNameRow}>
-            <Text style={styles.userName}>
-              {userCreds ? userCreds.name : "Iwan Kusnandar"}
-            </Text>
-            <View style={styles.secureBadgePill}>
-              <Text style={styles.secureBadgePillText}>
-                {isHardwareBacked ? "🔒 Keystore" : "🔐 SecureStore"}
-              </Text>
-            </View>
-          </View>
-          <Text style={styles.userNikText}>
-            NIK: {userCreds ? maskNIK(userCreds.nik) : "317101******0001"}
-          </Text>
-          {isTracking ? (
-            <Text style={styles.trackingBadge}>
-              📍 GPS Aktif • Interval: {distanceInterval}m
-            </Text>
-          ) : (
-            <Text style={styles.trackingInactiveBadge}>
-              ⚠️ GPS belum aktif (Ketuk untuk izin JIT)
-            </Text>
-          )}
-        </View>
-      </TouchableOpacity>
-
-      {/* Banner JIT jika lokasi belum aktif */}
-      {!location && !isTracking && (
-        <TouchableOpacity
-          style={styles.jitLocationBanner}
-          activeOpacity={0.8}
-          onPress={handleEnableLocationJIT}
-        >
-          <Text style={styles.jitBannerIcon}>📍</Text>
-          <View style={styles.jitBannerTextWrap}>
-            <Text style={styles.jitBannerTitle}>Aktifkan Lokasi (Just-In-Time)</Text>
-            <Text style={styles.jitBannerDesc}>
-              Ketuk untuk memberikan izin lokasi dan menampilkan peta real-time
-            </Text>
-          </View>
-        </TouchableOpacity>
-      )}
-
-      {/* ===== Peta Lokasi User (react-native-maps) ===== */}
-      <View style={styles.mapContainer}>
-        {location ? (
-          <MapView
-            style={styles.map}
-            provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
-            initialRegion={{
-              latitude: location.latitude,
-              longitude: location.longitude,
-              latitudeDelta: 0.015,
-              longitudeDelta: 0.015,
-            }}
-            region={{
-              latitude: location.latitude,
-              longitude: location.longitude,
-              latitudeDelta: 0.015,
-              longitudeDelta: 0.015,
-            }}
-            showsUserLocation
-            showsMyLocationButton
-          >
-            {/* Custom Markers untuk semua laporan (bawaan & offline sandbox) */}
-            {allReports.map((report) => (
-              <Marker
-                key={report.id}
-                coordinate={{
-                  latitude: report.latitude,
-                  longitude: report.longitude,
-                }}
-                title={report.title}
-                description={
-                  report.isOffline
-                    ? `[Offline Sandbox] ${report.description}`
-                    : report.description
-                }
-                pinColor={report.isOffline ? "#2ecc71" : "#e74c3c"}
-              />
-            ))}
-          </MapView>
-        ) : (
-          <View style={styles.mapPlaceholder}>
-            {errorMsg ? (
-              <TouchableOpacity
-                onPress={handleEnableLocationJIT}
-                style={styles.errorContainer}
-              >
-                <Text style={styles.errorText}>⚠️ {errorMsg}</Text>
-                <Text style={styles.retryText}>Ketuk untuk Izinkan Lokasi</Text>
-              </TouchableOpacity>
-            ) : (
-              <>
-                <ActivityIndicator size="large" color="#5ba4c9" />
-                <Text style={styles.loadingText}>Memuat peta & lokasi...</Text>
-              </>
-            )}
-          </View>
-        )}
-      </View>
-
-      {/* ===== Informasi Tracking (Debug & Info) ===== */}
-      {location && (
-        <View style={styles.locationDebug}>
-          <Text style={styles.debugText}>
-            📍 {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
-          </Text>
-          <Text style={styles.debugText}>
-            🎯 Akurasi: {location.accuracy?.toFixed(0) ?? "-"}m | ⚡ Speed:{" "}
-            {location.speed?.toFixed(1) ?? "0"} m/s
-          </Text>
-          <Text style={styles.debugText}>
-            📏 Distance Interval: {distanceInterval}m (adaptif)
-          </Text>
-        </View>
-      )}
-
-      {/* ===== Deliverable 2: Status Scoped Storage Sandbox Bar ===== */}
-      {sandboxStats && (
-        <TouchableOpacity
-          style={styles.sandboxStatusBar}
-          activeOpacity={0.8}
-          onPress={() => setShowSecureModal(true)}
-        >
-          <Text style={styles.sandboxStatusIcon}>📁</Text>
-          <View style={styles.sandboxStatusTextWrap}>
-            <Text style={styles.sandboxStatusTitle}>
-              Scoped Storage Sandbox (documentDirectory)
-            </Text>
-            <Text style={styles.sandboxStatusDesc}>
-              {sandboxStats.mediaCount} file media tersimpan •{" "}
-              {formatBytes(sandboxStats.totalSizeBytes)} terpakai •{" "}
-              {offlineReports.length} laporan offline
-            </Text>
-          </View>
-          <Text style={styles.sandboxStatusArrow}>›</Text>
-        </TouchableOpacity>
-      )}
-
-      {/* ===== Section Laporan Terbaru (Gabungan Bawaan + Offline Sandbox) ===== */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Laporan Terbaru</Text>
-        <Text style={styles.sectionBadge}>
-          {allReports.length} Laporan ({offlineReports.length} Offline)
-        </Text>
-      </View>
-
-      {reportsWithDistance.map((report) => (
-        <View key={report.id} style={styles.reportCard}>
-          {report.imageUri ? (
-            <Image
-              source={{ uri: report.imageUri }}
-              style={styles.reportThumbnail}
-              contentFit="cover"
-            />
-          ) : (
-            <View
-              style={[
-                styles.reportIcon,
-                report.isOffline && styles.reportIconOffline,
-              ]}
+        <View style={useTwoColumns ? styles.twoColumnRow : styles.singleColumn}>
+          {/* ===== Kolom Kiri (atau Atas di Portrait): User Info, Map, Sandbox ===== */}
+          <View style={useTwoColumns ? styles.leftColumn : undefined}>
+            {/* ===== Deliverable 1: Informasi User & Status SecureStore ===== */}
+            <AnimatedPressableScale
+              style={styles.userCard}
+              onPress={() => setShowSecureModal(true)}
+              accessibilityLabel="Informasi pengguna dan status SecureStore"
             >
-              <Text style={styles.reportIconText}>
-                {report.isOffline ? "📁" : "⚠️"}
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.reportInfo}>
-            <View style={styles.reportHeaderRow}>
-              <Text style={styles.reportTitle} numberOfLines={1}>
-                {report.title}
-              </Text>
-              {report.isOffline && (
-                <View style={styles.offlineBadge}>
-                  <Text style={styles.offlineBadgeText}>OFFLINE</Text>
+              <View style={styles.userAvatar}>
+                <Text style={styles.userAvatarText}>👤</Text>
+              </View>
+              <View style={styles.userInfo}>
+                <View style={styles.userNameRow}>
+                  <Text style={styles.userName}>
+                    {userCreds ? userCreds.name : "Iwan Kusnandar"}
+                  </Text>
+                  <View style={styles.secureBadgePill}>
+                    <Text style={styles.secureBadgePillText}>
+                      {isHardwareBacked ? "🔒 Keystore" : "🔐 SecureStore"}
+                    </Text>
+                  </View>
                 </View>
+                <Text style={styles.userNikText}>
+                  NIK: {userCreds ? maskNIK(userCreds.nik) : "317101******0001"}
+                </Text>
+                {isTracking ? (
+                  <View style={styles.trackingBadgeRow}>
+                    <AnimatedPulseDot color="#2ecc71" size={8} active />
+                    <Text style={styles.trackingBadge}>
+                      GPS Aktif • Interval: {distanceInterval}m
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.trackingInactiveBadge}>
+                    ⚠️ GPS belum aktif (Ketuk untuk izin JIT)
+                  </Text>
+                )}
+              </View>
+            </AnimatedPressableScale>
+
+            {/* Banner JIT jika lokasi belum aktif */}
+            {!location && !isTracking && (
+              <AnimatedPressableScale
+                style={styles.jitLocationBanner}
+                onPress={handleEnableLocationJIT}
+              >
+                <Text style={styles.jitBannerIcon}>📍</Text>
+                <View style={styles.jitBannerTextWrap}>
+                  <Text style={styles.jitBannerTitle}>
+                    Aktifkan Lokasi (Just-In-Time)
+                  </Text>
+                  <Text style={styles.jitBannerDesc}>
+                    Ketuk untuk memberikan izin lokasi dan menampilkan peta real-time
+                  </Text>
+                </View>
+              </AnimatedPressableScale>
+            )}
+
+            {/* ===== Peta Lokasi User (react-native-maps) ===== */}
+            <View style={[styles.mapContainer, { height: mapHeight }]}>
+              {location ? (
+                <MapView
+                  style={styles.map}
+                  provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
+                  initialRegion={{
+                    latitude: location.latitude,
+                    longitude: location.longitude,
+                    latitudeDelta: 0.015,
+                    longitudeDelta: 0.015,
+                  }}
+                  region={{
+                    latitude: location.latitude,
+                    longitude: location.longitude,
+                    latitudeDelta: 0.015,
+                    longitudeDelta: 0.015,
+                  }}
+                  showsUserLocation
+                  showsMyLocationButton
+                >
+                  {/* Custom Markers untuk semua laporan (bawaan & offline sandbox) */}
+                  {allReports.map((report) => (
+                    <Marker
+                      key={report.id}
+                      coordinate={{
+                        latitude: report.latitude,
+                        longitude: report.longitude,
+                      }}
+                      title={report.title}
+                      description={
+                        report.isOffline
+                          ? `[Offline Sandbox] ${report.description}`
+                          : report.description
+                      }
+                      pinColor={report.isOffline ? "#2ecc71" : "#e74c3c"}
+                    />
+                  ))}
+                </MapView>
+              ) : errorMsg ? (
+                <View style={styles.mapPlaceholder}>
+                  <TouchableOpacity
+                    onPress={handleEnableLocationJIT}
+                    style={styles.errorContainer}
+                  >
+                    <Text style={styles.errorText}>⚠️ {errorMsg}</Text>
+                    <Text style={styles.retryText}>Ketuk untuk Izinkan Lokasi</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <MapSkeleton height={mapHeight} />
               )}
             </View>
 
-            <Text style={styles.reportTime}>
-              {formatRelativeTime(report.createdAt)}
-              {report.authorNIKMasked
-                ? ` • NIK: ${report.authorNIKMasked}`
-                : ""}
-            </Text>
+            {/* ===== Informasi Tracking (Debug & Info) ===== */}
+            {location && (
+              <View style={styles.locationDebug}>
+                <Text style={styles.debugText}>
+                  📍 {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
+                </Text>
+                <Text style={styles.debugText}>
+                  🎯 Akurasi: {location.accuracy?.toFixed(0) ?? "-"}m | ⚡ Speed:{" "}
+                  {location.speed?.toFixed(1) ?? "0"} m/s
+                </Text>
+                <Text style={styles.debugText}>
+                  📏 Distance Interval: {distanceInterval}m (adaptif)
+                </Text>
+              </View>
+            )}
 
-            {report.mediaFilename && (
-              <Text style={styles.mediaFilenameTag} numberOfLines={1}>
-                Sandbox: {report.mediaFilename}
-              </Text>
+            {/* ===== Deliverable 2: Status Scoped Storage Sandbox Bar ===== */}
+            {sandboxStats && (
+              <AnimatedPressableScale
+                style={styles.sandboxStatusBar}
+                onPress={() => setShowSecureModal(true)}
+              >
+                <Text style={styles.sandboxStatusIcon}>📁</Text>
+                <View style={styles.sandboxStatusTextWrap}>
+                  <Text style={styles.sandboxStatusTitle}>
+                    Scoped Storage Sandbox (documentDirectory)
+                  </Text>
+                  <Text style={styles.sandboxStatusDesc}>
+                    {sandboxStats.mediaCount} file media tersimpan •{" "}
+                    {formatBytes(sandboxStats.totalSizeBytes)} terpakai •{" "}
+                    {offlineReports.length} laporan offline
+                  </Text>
+                </View>
+                <Text style={styles.sandboxStatusArrow}>›</Text>
+              </AnimatedPressableScale>
             )}
           </View>
 
-          <View style={styles.reportRightCol}>
-            <View style={styles.reportDistance}>
-              <Text style={styles.reportDistanceText}>
-                {report.distance !== null
-                  ? formatDistance(report.distance)
-                  : "..."}
+          {/* ===== Kolom Kanan (atau Bawah di Portrait): Daftar Laporan & Aksi ===== */}
+          <View style={useTwoColumns ? styles.rightColumn : undefined}>
+            {/* ===== Section Laporan Terbaru (Gabungan Bawaan + Offline Sandbox) ===== */}
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Laporan Terbaru</Text>
+              <Text style={styles.sectionBadge}>
+                {allReports.length} Laporan ({offlineReports.length} Offline)
               </Text>
             </View>
 
-            {report.isOffline && (
-              <TouchableOpacity
-                style={styles.deleteOfflineBtn}
-                onPress={() => handleDeleteOfflineReport(report as unknown as LocalReport)}
-              >
-                <Text style={styles.deleteOfflineBtnText}>Hapus</Text>
-              </TouchableOpacity>
+            {isLoadingReports && allReports.length === 0 ? (
+              <ReportListSkeleton count={3} />
+            ) : (
+              reportsWithDistance.map((report, idx) => (
+                <AnimatedCardEntrance key={report.id} index={idx}>
+                  <View style={styles.reportCard}>
+                    {report.imageUri ? (
+                      <Image
+                        source={{ uri: report.imageUri }}
+                        style={styles.reportThumbnail}
+                        contentFit="cover"
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.reportIcon,
+                          report.isOffline && styles.reportIconOffline,
+                        ]}
+                      >
+                        <Text style={styles.reportIconText}>
+                          {report.isOffline ? "📁" : "⚠️"}
+                        </Text>
+                      </View>
+                    )}
+
+                    <View style={styles.reportInfo}>
+                      <View style={styles.reportHeaderRow}>
+                        <Text style={styles.reportTitle} numberOfLines={1}>
+                          {report.title}
+                        </Text>
+                        {report.isOffline && (
+                          <View style={styles.offlineBadge}>
+                            <Text style={styles.offlineBadgeText}>OFFLINE</Text>
+                          </View>
+                        )}
+                      </View>
+
+                      <Text style={styles.reportTime}>
+                        {formatRelativeTime(report.createdAt)}
+                        {report.authorNIKMasked
+                          ? ` • NIK: ${report.authorNIKMasked}`
+                          : ""}
+                      </Text>
+
+                      {report.mediaFilename && (
+                        <Text style={styles.mediaFilenameTag} numberOfLines={1}>
+                          Sandbox: {report.mediaFilename}
+                        </Text>
+                      )}
+                    </View>
+
+                    <View style={styles.reportRightCol}>
+                      <View style={styles.reportDistance}>
+                        <Text style={styles.reportDistanceText}>
+                          {report.distance !== null
+                            ? formatDistance(report.distance)
+                            : "..."}
+                        </Text>
+                      </View>
+
+                      {report.isOffline && (
+                        <TouchableOpacity
+                          style={styles.deleteOfflineBtn}
+                          onPress={() =>
+                            handleDeleteOfflineReport(report as unknown as LocalReport)
+                          }
+                        >
+                          <Text style={styles.deleteOfflineBtnText}>Hapus</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                </AnimatedCardEntrance>
+              ))
             )}
+
+            {/* ===== Tombol Aksi ===== */}
+            <View style={styles.buttonContainer}>
+              <AnimatedPressableScale
+                style={styles.primaryButton}
+                onPress={() => router.push("/report")}
+                accessibilityLabel="Buat laporan baru"
+              >
+                <Text style={styles.buttonText}>BUAT LAPORAN</Text>
+              </AnimatedPressableScale>
+
+              <AnimatedPressableScale
+                style={styles.secondaryButton}
+                onPress={() => setShowSecureModal(true)}
+                accessibilityLabel="Lihat detail keamanan dan storage"
+              >
+                <Text style={styles.buttonText}>
+                  LIHAT DETAIL KEAMANAN & STORAGE
+                </Text>
+              </AnimatedPressableScale>
+            </View>
           </View>
         </View>
-      ))}
-
-      {/* ===== Tombol Aksi ===== */}
-      <View style={styles.buttonContainer}>
-        <TouchableOpacity
-          style={styles.primaryButton}
-          activeOpacity={0.8}
-          onPress={() => router.push("/report")}
-        >
-          <Text style={styles.buttonText}>BUAT LAPORAN</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.secondaryButton}
-          activeOpacity={0.8}
-          onPress={() => setShowSecureModal(true)}
-        >
-          <Text style={styles.buttonText}>LIHAT DETAIL KEAMANAN & STORAGE</Text>
-        </TouchableOpacity>
-      </View>
 
       {/* ===== Modal Secure Storage & Scoped Storage Manager ===== */}
       <Modal
@@ -598,7 +636,8 @@ export default function LandingPage() {
           </View>
         </View>
       </Modal>
-    </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -607,10 +646,25 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#1a2332",
   },
+  scrollView: {
+    flex: 1,
+  },
   contentContainer: {
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    paddingBottom: 40,
+    flexGrow: 1,
+  },
+  singleColumn: {
+    flexDirection: "column",
+  },
+  twoColumnRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 20,
+  },
+  leftColumn: {
+    flex: 1,
+  },
+  rightColumn: {
+    flex: 1,
   },
 
   // User Card
@@ -664,10 +718,15 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontWeight: "500",
   },
+  trackingBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 4,
+  },
   trackingBadge: {
     fontSize: 11,
     color: "#fff",
-    marginTop: 4,
   },
   trackingInactiveBadge: {
     fontSize: 11,

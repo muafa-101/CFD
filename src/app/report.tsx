@@ -1,4 +1,4 @@
-import {useState, useEffect, useMemo, useRef} from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -8,15 +8,22 @@ import {
   TextInput,
   Alert,
   Platform,
-  ActivityIndicator,
   Modal,
+  KeyboardAvoidingView,
 } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { router } from "expo-router";
 import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
 import { useJustInTimePermissions } from "@/hooks/useJustInTimePermissions";
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
+import {
+  AnimatedPressableScale,
+  AnimatedCardEntrance,
+} from "@/components/AnimatedUI";
+import { MediaProcessingSkeleton } from "@/components/SkeletonLoader";
 import {
   getUserCredentials,
   initDefaultCredentialsIfNeeded,
@@ -51,6 +58,13 @@ interface ReportPayload {
 export default function ReportPage() {
   const { requestLocationJIT, requestCameraJIT, requestMediaLibraryJIT } =
     useJustInTimePermissions();
+  const {
+    useTwoColumns,
+    horizontalPadding,
+    miniMapHeight,
+    previewImageHeight,
+  } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitSubject$ = useMemo(() => new Subject<ReportPayload>(), []);
 
@@ -291,245 +305,286 @@ export default function ReportPage() {
   };
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      {/* Header dengan tombol kembali */}
-      <TouchableOpacity
-        style={styles.backButton}
-        onPress={() => router.back()}
-        activeOpacity={0.7}
+    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoiding}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 10 : 0}
       >
-        <Text style={styles.backButtonText}>← Kembali</Text>
-      </TouchableOpacity>
-
-      <Text style={styles.pageTitle}>Buat Laporan Baru</Text>
-
-      {/* Deliverable 1: Identity Badge dari SecureStore */}
-      {userCreds && (
-        <View style={styles.secureBadgeContainer}>
-          <Text style={styles.secureBadgeIcon}>🔐</Text>
-          <View style={styles.secureBadgeTextWrap}>
-            <Text style={styles.secureBadgeTitle}>Identitas Terenkripsi (SecureStore)</Text>
-            <Text style={styles.secureBadgeSubtitle}>
-              Pelapor: {userCreds.name} • NIK: {maskNIK(userCreds.nik)}
-            </Text>
-          </View>
-        </View>
-      )}
-
-      {/* Deliverable 2 & 3: Upload Bukti Kejadian (Sandbox + JIT Permission) */}
-      {mediaUri ? (
-        <View style={styles.previewContainer}>
-          <Image
-            source={{ uri: mediaUri }}
-            style={styles.previewImage}
-            contentFit="cover"
-          />
-          <View style={styles.previewOverlay}>
-            <View style={styles.sandboxTag}>
-              <Text style={styles.sandboxTagText}>
-                📁 Scoped Storage ({formatBytes(mediaSize)})
-              </Text>
-            </View>
-            <View style={styles.previewActions}>
-              <TouchableOpacity
-                style={styles.previewActionBtn}
-                onPress={() => setShowMediaPickerModal(true)}
-              >
-                <Text style={styles.previewActionText}>Ganti</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.previewActionBtn, styles.deleteActionBtn]}
-                onPress={handleRemoveMedia}
-              >
-                <Text style={styles.previewActionText}>Hapus</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-          {mediaFilename && (
-            <Text style={styles.filenameText} numberOfLines={1}>
-              Sandbox File: {mediaFilename}
-            </Text>
-          )}
-        </View>
-      ) : (
-        <TouchableOpacity
-          style={styles.uploadBox}
-          activeOpacity={0.7}
-          onPress={() => setShowMediaPickerModal(true)}
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={[
+            styles.contentContainer,
+            {
+              paddingHorizontal: horizontalPadding,
+              paddingTop: 16,
+              paddingBottom: Math.max(insets.bottom + 24, 36),
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {isProcessingMedia ? (
-            <ActivityIndicator size="large" color="#5ba4c9" />
-          ) : (
-            <>
-              <View style={styles.cameraIcon}>
-                <Text style={styles.cameraEmoji}>📷</Text>
-              </View>
-              <Text style={styles.uploadText}>UPLOAD BUKTI KEJADIAN</Text>
-              <Text style={styles.uploadHint}>
-                Ketuk untuk memilih foto (Kamera / Galeri - JIT)
-              </Text>
-            </>
-          )}
-        </TouchableOpacity>
-      )}
-
-      {/* Deliverable 3: Catat Lokasi Anda (JIT Permission Flow) */}
-      <TouchableOpacity
-        style={[
-          styles.locationButton,
-          capturedCoords && styles.locationButtonCaptured,
-        ]}
-        activeOpacity={0.8}
-        onPress={handleCaptureLocation}
-        disabled={isLocating}
-      >
-        <Text style={styles.locationPin}>📍</Text>
-        <Text style={styles.locationButtonText}>
-          {isLocating
-            ? "MENGAMBIL KOORDINAT GPS..."
-            : capturedCoords
-            ? "LOKASI TERCATAT ✅"
-            : "CATAT LOKASI ANDA (JIT GPS)"}
-        </Text>
-        <Text style={styles.locationPin}>📍</Text>
-      </TouchableOpacity>
-
-      {/* Mini map setelah lokasi tercatat */}
-      {capturedCoords && (
-        <View style={styles.miniMapContainer}>
-          <MapView
-            style={styles.miniMap}
-            provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
-            region={{
-              latitude: capturedCoords.latitude,
-              longitude: capturedCoords.longitude,
-              latitudeDelta: 0.005,
-              longitudeDelta: 0.005,
-            }}
-            scrollEnabled={false}
-            zoomEnabled={false}
+          {/* Header dengan tombol kembali */}
+          <AnimatedPressableScale
+            style={styles.backButton}
+            onPress={() => router.back()}
+            accessibilityLabel="Kembali ke beranda"
           >
-            <Marker
-              coordinate={capturedCoords}
-              title="Lokasi Kejadian"
-              pinColor="#e74c3c"
-            />
-          </MapView>
-          <Text style={styles.coordsText}>
-            {capturedCoords.latitude.toFixed(6)},{" "}
-            {capturedCoords.longitude.toFixed(6)}
-          </Text>
-        </View>
-      )}
+            <Text style={styles.backButtonText}>← Kembali</Text>
+          </AnimatedPressableScale>
 
-      {/* Input Judul */}
-      <View style={styles.inputContainer}>
-        <TextInput
-          style={styles.titleInput}
-          placeholder="JUDUL KEJADIAN"
-          placeholderTextColor="rgba(91, 164, 201, 0.6)"
-          value={title}
-          onChangeText={setTitle}
-          maxLength={100}
-        />
-      </View>
+          <Text style={styles.pageTitle}>Buat Laporan Baru</Text>
 
-      {/* Input Deskripsi */}
-      <View style={styles.inputContainer}>
-        <TextInput
-          style={styles.descriptionInput}
-          placeholder="Deskripsi kerusakan atau kejadian..."
-          placeholderTextColor="rgba(91, 164, 201, 0.6)"
-          value={description}
-          onChangeText={setDescription}
-          multiline
-          numberOfLines={5}
-          textAlignVertical="top"
-          maxLength={1000}
-        />
-      </View>
-
-      {/* Tombol Simpan Laporan Online */}
-      <TouchableOpacity
-          style={[styles.submitButton, isSubmitting && { opacity: 0.6 }]}
-          activeOpacity={0.8}
-          onPress={handleSubmitOnline}
-          disabled={isSubmitting}
-      >
-        <Text style={styles.submitButtonText}>
-          {isSubmitting ? 'MENYIMPAN...' : 'SIMPAN LAPORAN ONLINE'}
-        </Text>
-      </TouchableOpacity>
-
-      {/* Tombol Simpan Laporan Offline */}
-      <TouchableOpacity
-        style={styles.submitButton}
-        activeOpacity={0.8}
-        onPress={handleSubmit}
-      >
-        <Text style={styles.submitButtonText}>SIMPAN LAPORAN OFFLINE</Text>
-      </TouchableOpacity>
-
-      {/* Modal Pemilihan Sumber Media (Just-In-Time) */}
-      <Modal
-        visible={showMediaPickerModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowMediaPickerModal(false)}
-      >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setShowMediaPickerModal(false)}
-        >
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Pilih Sumber Bukti Foto</Text>
-            <Text style={styles.modalSubtitle}>
-              Izin hanya akan diminta saat aksi dipilih (Just-In-Time) dan foto
-              akan disimpan di Scoped Storage (documentDirectory).
-            </Text>
-
-            <TouchableOpacity
-              style={styles.modalOptionBtn}
-              onPress={handlePickFromCamera}
-            >
-              <Text style={styles.modalOptionIcon}>📷</Text>
-              <View style={styles.modalOptionTextWrap}>
-                <Text style={styles.modalOptionTitle}>Ambil Foto dari Kamera</Text>
-                <Text style={styles.modalOptionDesc}>
-                  Buka kamera untuk memotret kejadian secara langsung
-                </Text>
+          {/* Deliverable 1: Identity Badge dari SecureStore */}
+          {userCreds && (
+            <AnimatedCardEntrance index={0}>
+              <View style={styles.secureBadgeContainer}>
+                <Text style={styles.secureBadgeIcon}>🔐</Text>
+                <View style={styles.secureBadgeTextWrap}>
+                  <Text style={styles.secureBadgeTitle}>
+                    Identitas Terenkripsi (SecureStore)
+                  </Text>
+                  <Text style={styles.secureBadgeSubtitle}>
+                    Pelapor: {userCreds.name} • NIK: {maskNIK(userCreds.nik)}
+                  </Text>
+                </View>
               </View>
-            </TouchableOpacity>
+            </AnimatedCardEntrance>
+          )}
 
-            <TouchableOpacity
-              style={styles.modalOptionBtn}
-              onPress={handlePickFromGallery}
-            >
-              <Text style={styles.modalOptionIcon}>🖼️</Text>
-              <View style={styles.modalOptionTextWrap}>
-                <Text style={styles.modalOptionTitle}>Pilih dari Galeri</Text>
-                <Text style={styles.modalOptionDesc}>
-                  Pilih foto bukti yang sudah tersimpan di galeri perangkat
+          <View style={useTwoColumns ? styles.twoColumnRow : styles.singleColumn}>
+            {/* ===== Kolom Kiri (atau Atas di Portrait): Media & Lokasi ===== */}
+            <View style={useTwoColumns ? styles.leftColumn : undefined}>
+              {/* Deliverable 2 & 3: Upload Bukti Kejadian (Sandbox + JIT Permission) */}
+              {isProcessingMedia ? (
+                <MediaProcessingSkeleton />
+              ) : mediaUri ? (
+                <AnimatedCardEntrance index={1}>
+                  <View style={styles.previewContainer}>
+                    <Image
+                      source={{ uri: mediaUri }}
+                      style={[
+                        styles.previewImage,
+                        { height: previewImageHeight },
+                      ]}
+                      contentFit="cover"
+                    />
+                    <View style={styles.previewOverlay}>
+                      <View style={styles.sandboxTag}>
+                        <Text style={styles.sandboxTagText}>
+                          📁 Scoped Storage ({formatBytes(mediaSize)})
+                        </Text>
+                      </View>
+                      <View style={styles.previewActions}>
+                        <TouchableOpacity
+                          style={styles.previewActionBtn}
+                          onPress={() => setShowMediaPickerModal(true)}
+                        >
+                          <Text style={styles.previewActionText}>Ganti</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[
+                            styles.previewActionBtn,
+                            styles.deleteActionBtn,
+                          ]}
+                          onPress={handleRemoveMedia}
+                        >
+                          <Text style={styles.previewActionText}>Hapus</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    {mediaFilename && (
+                      <Text style={styles.filenameText} numberOfLines={1}>
+                        Sandbox File: {mediaFilename}
+                      </Text>
+                    )}
+                  </View>
+                </AnimatedCardEntrance>
+              ) : (
+                <AnimatedPressableScale
+                  style={styles.uploadBox}
+                  onPress={() => setShowMediaPickerModal(true)}
+                  accessibilityLabel="Upload bukti kejadian"
+                >
+                  <View style={styles.cameraIcon}>
+                    <Text style={styles.cameraEmoji}>📷</Text>
+                  </View>
+                  <Text style={styles.uploadText}>UPLOAD BUKTI KEJADIAN</Text>
+                  <Text style={styles.uploadHint}>
+                    Ketuk untuk memilih foto (Kamera / Galeri - JIT)
+                  </Text>
+                </AnimatedPressableScale>
+              )}
+
+              {/* Deliverable 3: Catat Lokasi Anda (JIT Permission Flow) */}
+              <AnimatedPressableScale
+                style={[
+                  styles.locationButton,
+                  capturedCoords && styles.locationButtonCaptured,
+                ]}
+                onPress={handleCaptureLocation}
+                disabled={isLocating}
+                accessibilityLabel="Catat lokasi GPS"
+              >
+                <Text style={styles.locationPin}>📍</Text>
+                <Text style={styles.locationButtonText}>
+                  {isLocating
+                    ? "MENGAMBIL KOORDINAT GPS..."
+                    : capturedCoords
+                    ? "LOKASI TERCATAT ✅"
+                    : "CATAT LOKASI ANDA (JIT GPS)"}
                 </Text>
-              </View>
-            </TouchableOpacity>
+                <Text style={styles.locationPin}>📍</Text>
+              </AnimatedPressableScale>
 
+              {/* Mini map setelah lokasi tercatat */}
+              {capturedCoords && (
+                <AnimatedCardEntrance index={2}>
+                  <View style={styles.miniMapContainer}>
+                    <MapView
+                      style={[styles.miniMap, { height: miniMapHeight }]}
+                      provider={
+                        Platform.OS === "android" ? PROVIDER_GOOGLE : undefined
+                      }
+                      region={{
+                        latitude: capturedCoords.latitude,
+                        longitude: capturedCoords.longitude,
+                        latitudeDelta: 0.005,
+                        longitudeDelta: 0.005,
+                      }}
+                      scrollEnabled={false}
+                      zoomEnabled={false}
+                    >
+                      <Marker
+                        coordinate={capturedCoords}
+                        title="Lokasi Kejadian"
+                        pinColor="#e74c3c"
+                      />
+                    </MapView>
+                    <Text style={styles.coordsText}>
+                      {capturedCoords.latitude.toFixed(6)},{" "}
+                      {capturedCoords.longitude.toFixed(6)}
+                    </Text>
+                  </View>
+                </AnimatedCardEntrance>
+              )}
+            </View>
+
+            {/* ===== Kolom Kanan (atau Bawah di Portrait): Form Input & Submit ===== */}
+            <View style={useTwoColumns ? styles.rightColumn : undefined}>
+              {/* Input Judul */}
+              <View style={styles.inputContainer}>
+                <TextInput
+                  style={styles.titleInput}
+                  placeholder="JUDUL KEJADIAN"
+                  placeholderTextColor="rgba(91, 164, 201, 0.6)"
+                  value={title}
+                  onChangeText={setTitle}
+                  maxLength={100}
+                />
+              </View>
+
+              {/* Input Deskripsi */}
+              <View style={styles.inputContainer}>
+                <TextInput
+                  style={styles.descriptionInput}
+                  placeholder="Deskripsi kerusakan atau kejadian..."
+                  placeholderTextColor="rgba(91, 164, 201, 0.6)"
+                  value={description}
+                  onChangeText={setDescription}
+                  multiline
+                  numberOfLines={5}
+                  textAlignVertical="top"
+                  maxLength={1000}
+                />
+              </View>
+
+              {/* Tombol Simpan Laporan Online */}
+              <AnimatedPressableScale
+                style={[styles.submitButton, isSubmitting && { opacity: 0.6 }]}
+                onPress={handleSubmitOnline}
+                disabled={isSubmitting}
+                accessibilityLabel="Simpan laporan online"
+              >
+                <Text style={styles.submitButtonText}>
+                  {isSubmitting ? "MENYIMPAN..." : "SIMPAN LAPORAN ONLINE"}
+                </Text>
+              </AnimatedPressableScale>
+
+              {/* Tombol Simpan Laporan Offline */}
+              <AnimatedPressableScale
+                style={styles.submitButton}
+                onPress={handleSubmit}
+                accessibilityLabel="Simpan laporan offline"
+              >
+                <Text style={styles.submitButtonText}>
+                  SIMPAN LAPORAN OFFLINE
+                </Text>
+              </AnimatedPressableScale>
+            </View>
+          </View>
+
+          {/* Modal Pemilihan Sumber Media (Just-In-Time) */}
+          <Modal
+            visible={showMediaPickerModal}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setShowMediaPickerModal(false)}
+          >
             <TouchableOpacity
-              style={styles.modalCancelBtn}
+              style={styles.modalOverlay}
+              activeOpacity={1}
               onPress={() => setShowMediaPickerModal(false)}
             >
-              <Text style={styles.modalCancelText}>Batal</Text>
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>Pilih Sumber Bukti Foto</Text>
+                <Text style={styles.modalSubtitle}>
+                  Izin hanya akan diminta saat aksi dipilih (Just-In-Time) dan
+                  foto akan disimpan di Scoped Storage (documentDirectory).
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.modalOptionBtn}
+                  onPress={handlePickFromCamera}
+                >
+                  <Text style={styles.modalOptionIcon}>📷</Text>
+                  <View style={styles.modalOptionTextWrap}>
+                    <Text style={styles.modalOptionTitle}>
+                      Ambil Foto dari Kamera
+                    </Text>
+                    <Text style={styles.modalOptionDesc}>
+                      Buka kamera untuk memotret kejadian secara langsung
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.modalOptionBtn}
+                  onPress={handlePickFromGallery}
+                >
+                  <Text style={styles.modalOptionIcon}>🖼️</Text>
+                  <View style={styles.modalOptionTextWrap}>
+                    <Text style={styles.modalOptionTitle}>
+                      Pilih dari Galeri
+                    </Text>
+                    <Text style={styles.modalOptionDesc}>
+                      Pilih foto bukti yang sudah tersimpan di galeri perangkat
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.modalCancelBtn}
+                  onPress={() => setShowMediaPickerModal(false)}
+                >
+                  <Text style={styles.modalCancelText}>Batal</Text>
+                </TouchableOpacity>
+              </View>
             </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
-    </ScrollView>
+          </Modal>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -538,10 +593,28 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#1a2332",
   },
+  keyboardAvoiding: {
+    flex: 1,
+  },
+  scrollView: {
+    flex: 1,
+  },
   contentContainer: {
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    paddingBottom: 40,
+    flexGrow: 1,
+  },
+  singleColumn: {
+    flexDirection: "column",
+  },
+  twoColumnRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 20,
+  },
+  leftColumn: {
+    flex: 1,
+  },
+  rightColumn: {
+    flex: 1,
   },
 
   // Header
