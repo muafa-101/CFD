@@ -19,6 +19,7 @@ import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
 import { useJustInTimePermissions } from "@/hooks/useJustInTimePermissions";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
+import { AppBackground } from "@/components/AppBackground";
 import {
   AnimatedPressableScale,
   AnimatedCardEntrance,
@@ -38,6 +39,8 @@ import {
 } from "@/services/sandboxStorage";
 import { createReportInSupabase } from '@/data/reports';
 import {distinctUntilChanged, Subject, Subscription} from "rxjs";
+
+const logoSource = require("../../assets/LOGO CFD.png");
 
 interface ReportPayload {
   title: string;
@@ -305,6 +308,7 @@ export default function ReportPage() {
   };
 
   return (
+    <AppBackground>
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
       <KeyboardAvoidingView
         style={styles.keyboardAvoiding}
@@ -325,13 +329,20 @@ export default function ReportPage() {
           keyboardShouldPersistTaps="handled"
         >
           {/* Header dengan tombol kembali */}
-          <AnimatedPressableScale
-            style={styles.backButton}
-            onPress={() => router.back()}
-            accessibilityLabel="Kembali ke beranda"
-          >
-            <Text style={styles.backButtonText}>← Kembali</Text>
-          </AnimatedPressableScale>
+          <View style={styles.headerTopRow}>
+            <AnimatedPressableScale
+              style={styles.backButton}
+              onPress={() => router.back()}
+              accessibilityLabel="Kembali ke beranda"
+            >
+              <Text style={styles.backButtonText}>← Kembali</Text>
+            </AnimatedPressableScale>
+            <Image
+              source={logoSource}
+              style={styles.headerLogo}
+              contentFit="contain"
+            />
+          </View>
 
           <Text style={styles.pageTitle}>Buat Laporan Baru</Text>
 
@@ -477,7 +488,7 @@ export default function ReportPage() {
                 <TextInput
                   style={styles.titleInput}
                   placeholder="JUDUL KEJADIAN"
-                  placeholderTextColor="rgba(91, 164, 201, 0.6)"
+                  placeholderTextColor="rgba(255, 255, 255, 0.55)"
                   value={title}
                   onChangeText={setTitle}
                   maxLength={100}
@@ -489,7 +500,7 @@ export default function ReportPage() {
                 <TextInput
                   style={styles.descriptionInput}
                   placeholder="Deskripsi kerusakan atau kejadian..."
-                  placeholderTextColor="rgba(91, 164, 201, 0.6)"
+                  placeholderTextColor="rgba(255, 255, 255, 0.55)"
                   value={description}
                   onChangeText={setDescription}
                   multiline
@@ -585,13 +596,14 @@ export default function ReportPage() {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </AppBackground>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#1a2332",
+    backgroundColor: "transparent",
   },
   keyboardAvoiding: {
     flex: 1,
@@ -618,11 +630,21 @@ const styles = StyleSheet.create({
   },
 
   // Header
-  backButton: {
+  headerTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 8,
   },
+  headerLogo: {
+    width: 28,
+    height: 28,
+  },
+  backButton: {
+    alignSelf: "flex-start",
+  },
   backButtonText: {
-    color: "#5ba4c9",
+    color: "#78B89B",
     fontSize: 16,
     fontWeight: "600",
   },
@@ -637,9 +659,9 @@ const styles = StyleSheet.create({
   secureBadgeContainer: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(46, 204, 113, 0.12)",
+    backgroundColor: "rgba(42, 131, 95, 0.28)",
     borderWidth: 1,
-    borderColor: "rgba(46, 204, 113, 0.3)",
+    borderColor: "rgba(120, 184, 155, 0.5)",
     borderRadius: 12,
     padding: 12,
     marginBottom: 16,
@@ -652,7 +674,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   secureBadgeTitle: {
-    color: "#2ecc71",
+    color: "#ACD5C3",
     fontSize: 12,
     fontWeight: "bold",
   },
@@ -664,10 +686,10 @@ const styles = StyleSheet.create({
 
   // Upload Box
   uploadBox: {
-    backgroundColor: "rgba(91, 164, 201, 0.15)",
+    backgroundColor: "#12544F",
     borderRadius: 16,
     borderWidth: 2,
-    borderColor: "rgba(91, 164, 201, 0.4)",
+    borderColor: "#78B89B",
     borderStyle: "dashed",
     paddingVertical: 36,
     alignItems: "center",
@@ -692,7 +714,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   uploadHint: {
-    color: "rgba(255,255,255,0.6)",
+    color: "rgba(255,255,255,0.65)",
     fontSize: 12,
     marginTop: 4,
   },
@@ -701,10 +723,10 @@ const styles = StyleSheet.create({
   previewContainer: {
     borderRadius: 16,
     overflow: "hidden",
-    backgroundColor: "#16202c",
+    backgroundColor: "#12544F",
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: "rgba(91, 164, 201, 0.3)",
+    borderColor: "#78B89B",
   },
   previewImage: {
     width: "100%",
@@ -715,10 +737,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     padding: 10,
-    backgroundColor: "rgba(26, 35, 50, 0.9)",
+    backgroundColor: "rgba(9, 35, 40, 0.9)",
   },
   sandboxTag: {
-    backgroundColor: "#2980b9",
+    backgroundColor: "#2A835F",
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -733,7 +755,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   previewActionBtn: {
-    backgroundColor: "#5ba4c9",
+    backgroundColor: "#2A835F",
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 6,
@@ -747,7 +769,7 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   filenameText: {
-    color: "rgba(255,255,255,0.5)",
+    color: "rgba(255,255,255,0.6)",
     fontSize: 11,
     paddingHorizontal: 10,
     paddingBottom: 8,
@@ -757,7 +779,9 @@ const styles = StyleSheet.create({
   // Location Button
   locationButton: {
     flexDirection: "row",
-    backgroundColor: "#5ba4c9",
+    backgroundColor: "#12544F",
+    borderWidth: 1,
+    borderColor: "#78B89B",
     borderRadius: 12,
     paddingVertical: 14,
     paddingHorizontal: 20,
@@ -766,7 +790,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   locationButtonCaptured: {
-    backgroundColor: "#2ecc71",
+    backgroundColor: "#2A835F",
   },
   locationPin: {
     fontSize: 18,
@@ -785,14 +809,14 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: "hidden",
     marginBottom: 16,
-    backgroundColor: "#2a3a4a",
+    backgroundColor: "#12544F",
   },
   miniMap: {
     width: "100%",
     height: 120,
   },
   coordsText: {
-    color: "rgba(255,255,255,0.6)",
+    color: "rgba(255,255,255,0.7)",
     fontSize: 11,
     textAlign: "center",
     paddingVertical: 6,
@@ -804,20 +828,20 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   titleInput: {
-    backgroundColor: "rgba(91, 164, 201, 0.15)",
+    backgroundColor: "#2A835F",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "rgba(91, 164, 201, 0.3)",
+    borderColor: "#78B89B",
     paddingHorizontal: 16,
     paddingVertical: 14,
     color: "#fff",
     fontSize: 15,
   },
   descriptionInput: {
-    backgroundColor: "rgba(91, 164, 201, 0.15)",
+    backgroundColor: "#2A835F",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "rgba(91, 164, 201, 0.3)",
+    borderColor: "#78B89B",
     paddingHorizontal: 16,
     paddingVertical: 14,
     color: "#fff",
@@ -827,7 +851,9 @@ const styles = StyleSheet.create({
 
   // Submit Button
   submitButton: {
-    backgroundColor: "#5ba4c9",
+    backgroundColor: "#2A835F",
+    borderWidth: 1,
+    borderColor: "#78B89B",
     borderRadius: 30,
     paddingVertical: 16,
     alignItems: "center",
@@ -847,7 +873,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalCard: {
-    backgroundColor: "#1f2c3f",
+    backgroundColor: "#0E3B39",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 24,
@@ -860,7 +886,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   modalSubtitle: {
-    color: "rgba(255, 255, 255, 0.6)",
+    color: "rgba(255, 255, 255, 0.65)",
     fontSize: 13,
     marginBottom: 20,
     lineHeight: 18,
@@ -868,13 +894,13 @@ const styles = StyleSheet.create({
   modalOptionBtn: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(91, 164, 201, 0.15)",
+    backgroundColor: "#12544F",
     borderRadius: 14,
     padding: 16,
     marginBottom: 12,
     gap: 14,
     borderWidth: 1,
-    borderColor: "rgba(91, 164, 201, 0.25)",
+    borderColor: "rgba(120, 184, 155, 0.35)",
   },
   modalOptionIcon: {
     fontSize: 28,

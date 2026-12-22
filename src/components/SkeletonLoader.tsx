@@ -102,13 +102,13 @@ export function MediaProcessingSkeleton() {
 
 const styles = StyleSheet.create({
   skeletonBase: {
-    backgroundColor: "rgba(91, 164, 201, 0.28)",
+    backgroundColor: "rgba(42, 131, 95, 0.35)",
   },
   mapSkeletonContainer: {
     position: "relative",
     borderRadius: 16,
     overflow: "hidden",
-    backgroundColor: "#223042",
+    backgroundColor: "#12544F",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -125,22 +125,22 @@ const styles = StyleSheet.create({
   reportSkeletonCard: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: "rgba(18, 84, 79, 0.65)",
     borderRadius: 14,
     padding: 12,
     gap: 12,
     borderWidth: 1,
-    borderColor: "rgba(91, 164, 201, 0.16)",
+    borderColor: "rgba(120, 184, 155, 0.25)",
   },
   reportSkeletonTextWrap: {
     flex: 1,
     gap: 8,
   },
   mediaSkeletonBox: {
-    backgroundColor: "rgba(91, 164, 201, 0.12)",
+    backgroundColor: "rgba(18, 84, 79, 0.65)",
     borderRadius: 16,
     borderWidth: 2,
-    borderColor: "rgba(91, 164, 201, 0.3)",
+    borderColor: "rgba(120, 184, 155, 0.45)",
     borderStyle: "dashed",
     paddingVertical: 32,
     alignItems: "center",

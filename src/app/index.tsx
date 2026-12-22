@@ -16,6 +16,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useLocationTracking } from "@/hooks/useLocationTracking";
 import { useJustInTimePermissions } from "@/hooks/useJustInTimePermissions";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
+import { AppBackground } from "@/components/AppBackground";
 import { haversineDistance, formatDistance } from "@/utils/haversine";
 import { Report, loadReportsWithCache, formatRelativeTime } from "@/data/reports";
 import { supabase } from "@/lib/supabase";
@@ -41,6 +42,8 @@ import {
   SandboxStats,
 } from "@/services/sandboxStorage";
 
+const logoSource = require("../../assets/LOGO CFD.png");
+
 /**
  * Landing Page - Halaman utama aplikasi pelaporan kerusakan kota.
  *
@@ -57,6 +60,8 @@ export default function LandingPage() {
   const insets = useSafeAreaInsets();
 
   const [userCreds, setUserCreds] = useState<UserCredentials | null>(null);
+  const [authUserName, setAuthUserName] = useState<string | null>(null);
+  const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
   const [offlineReports, setOfflineReports] = useState<LocalReport[]>([]);
   const [sandboxStats, setSandboxStats] = useState<SandboxStats | null>(null);
   const [isHardwareBacked, setIsHardwareBacked] = useState(false);
@@ -107,9 +112,36 @@ export default function LandingPage() {
       setUserCreds(creds);
       const supported = await isSecureStoreSupported();
       setIsHardwareBacked(supported);
+      const { data } = await supabase.auth.getUser();
+      if (data.user) {
+        setAuthUserEmail(data.user.email ?? null);
+        setAuthUserName(
+          (data.user.user_metadata?.full_name as string | undefined) ??
+            data.user.email?.split("@")[0] ??
+            null
+        );
+      }
     }
     loadSecurityInfo();
   }, []);
+
+  const handleSignOut = () => {
+    Alert.alert("Keluar", "Apakah Anda yakin ingin keluar dari akun?", [
+      { text: "Batal", style: "cancel" },
+      {
+        text: "Keluar",
+        style: "destructive",
+        onPress: async () => {
+          const { error } = await supabase.auth.signOut();
+          if (error) {
+            Alert.alert("Gagal Keluar", error.message);
+            return;
+          }
+          router.replace("/sign-in");
+        },
+      },
+    ]);
+  };
 
   // Refresh laporan offline & sandbox stats setiap kali halaman mendapatkan fokus
   useFocusEffect(
@@ -216,6 +248,7 @@ export default function LandingPage() {
   });
 
   return (
+    <AppBackground>
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
       <ScrollView
         style={styles.scrollView}
@@ -229,6 +262,14 @@ export default function LandingPage() {
         ]}
         showsVerticalScrollIndicator={false}
       >
+        <View style={styles.brandRow}>
+          <Image
+            source={logoSource}
+            style={styles.brandLogo}
+            contentFit="contain"
+          />
+          <Text style={styles.brandTitle}>CFD</Text>
+        </View>
         <View style={useTwoColumns ? styles.twoColumnRow : styles.singleColumn}>
           {/* ===== Kolom Kiri (atau Atas di Portrait): User Info, Map, Sandbox ===== */}
           <View style={useTwoColumns ? styles.leftColumn : undefined}>
@@ -243,17 +284,20 @@ export default function LandingPage() {
               </View>
               <View style={styles.userInfo}>
                 <View style={styles.userNameRow}>
-                  <Text style={styles.userName}>
-                    {userCreds ? userCreds.name : "Iwan Kusnandar"}
+                  <Text style={styles.userName} numberOfLines={1}>
+                    {authUserName ?? (userCreds ? userCreds.name : "Pengguna")}
                   </Text>
-                  <View style={styles.secureBadgePill}>
-                    <Text style={styles.secureBadgePillText}>
-                      {isHardwareBacked ? "🔒 Keystore" : "🔐 SecureStore"}
-                    </Text>
-                  </View>
+                  <TouchableOpacity
+                    style={styles.logoutPill}
+                    onPress={handleSignOut}
+                    accessibilityLabel="Keluar dari akun"
+                  >
+                    <Text style={styles.logoutPillText}>Keluar</Text>
+                  </TouchableOpacity>
                 </View>
-                <Text style={styles.userNikText}>
-                  NIK: {userCreds ? maskNIK(userCreds.nik) : "317101******0001"}
+                <Text style={styles.userNikText} numberOfLines={1}>
+                  {authUserEmail ??
+                    `NIK: ${userCreds ? maskNIK(userCreds.nik) : "317101******0001"}`}
                 </Text>
                 {isTracking ? (
                   <View style={styles.trackingBadgeRow}>
@@ -358,26 +402,6 @@ export default function LandingPage() {
               </View>
             )}
 
-            {/* ===== Deliverable 2: Status Scoped Storage Sandbox Bar ===== */}
-            {sandboxStats && (
-              <AnimatedPressableScale
-                style={styles.sandboxStatusBar}
-                onPress={() => setShowSecureModal(true)}
-              >
-                <Text style={styles.sandboxStatusIcon}>📁</Text>
-                <View style={styles.sandboxStatusTextWrap}>
-                  <Text style={styles.sandboxStatusTitle}>
-                    Scoped Storage Sandbox (documentDirectory)
-                  </Text>
-                  <Text style={styles.sandboxStatusDesc}>
-                    {sandboxStats.mediaCount} file media tersimpan •{" "}
-                    {formatBytes(sandboxStats.totalSizeBytes)} terpakai •{" "}
-                    {offlineReports.length} laporan offline
-                  </Text>
-                </View>
-                <Text style={styles.sandboxStatusArrow}>›</Text>
-              </AnimatedPressableScale>
-            )}
           </View>
 
           {/* ===== Kolom Kanan (atau Bawah di Portrait): Daftar Laporan & Aksi ===== */}
@@ -393,7 +417,10 @@ export default function LandingPage() {
             {isLoadingReports && allReports.length === 0 ? (
               <ReportListSkeleton count={3} />
             ) : (
-              reportsWithDistance.map((report, idx) => (
+              reportsWithDistance
+                .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+                .slice(0, 3)
+                .map((report, idx) => (
                 <AnimatedCardEntrance key={report.id} index={idx}>
                   <View style={styles.reportCard}>
                     {report.imageUri ? (
@@ -478,12 +505,10 @@ export default function LandingPage() {
 
               <AnimatedPressableScale
                 style={styles.secondaryButton}
-                onPress={() => setShowSecureModal(true)}
-                accessibilityLabel="Lihat detail keamanan dan storage"
+                onPress={() => router.push("/reports")}
+                accessibilityLabel="Lihat rincian laporan"
               >
-                <Text style={styles.buttonText}>
-                  LIHAT DETAIL KEAMANAN & STORAGE
-                </Text>
+                <Text style={styles.buttonText}>LIHAT LAPORAN</Text>
               </AnimatedPressableScale>
             </View>
           </View>
@@ -638,13 +663,30 @@ export default function LandingPage() {
       </Modal>
       </ScrollView>
     </SafeAreaView>
+    </AppBackground>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#1a2332",
+    backgroundColor: "transparent",
+  },
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
+  },
+  brandLogo: {
+    width: 30,
+    height: 30,
+  },
+  brandTitle: {
+    color: "#fff",
+    fontSize: 18,
+    fontWeight: "bold",
+    letterSpacing: 1.5,
   },
   scrollView: {
     flex: 1,
@@ -671,7 +713,9 @@ const styles = StyleSheet.create({
   userCard: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#5ba4c9",
+    backgroundColor: "#12544F",
+    borderWidth: 1,
+    borderColor: "rgba(120, 184, 155, 0.25)",
     borderRadius: 16,
     padding: 16,
     marginBottom: 14,
@@ -680,7 +724,7 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: "rgba(255,255,255,0.3)",
+    backgroundColor: "rgba(255,255,255,0.2)",
     justifyContent: "center",
     alignItems: "center",
     marginRight: 12,
@@ -700,16 +744,18 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "bold",
     color: "#fff",
+    flex: 1,
+    marginRight: 8,
   },
-  secureBadgePill: {
-    backgroundColor: "rgba(26, 35, 50, 0.4)",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+  logoutPill: {
+    backgroundColor: "rgba(9, 35, 40, 0.55)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 10,
   },
-  secureBadgePillText: {
+  logoutPillText: {
     color: "#fff",
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "bold",
   },
   userNikText: {
@@ -769,7 +815,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     marginBottom: 14,
     height: 220,
-    backgroundColor: "#2a3a4a",
+    backgroundColor: "#12544F",
   },
   map: {
     width: "100%",
@@ -795,7 +841,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   retryText: {
-    color: "#5ba4c9",
+    color: "#78B89B",
     fontSize: 13,
     fontWeight: "bold",
     marginTop: 6,
@@ -804,52 +850,18 @@ const styles = StyleSheet.create({
 
   // Location Debug Info
   locationDebug: {
-    backgroundColor: "rgba(91, 164, 201, 0.15)",
+    backgroundColor: "#12544F",
     borderRadius: 10,
     padding: 10,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: "rgba(91, 164, 201, 0.3)",
+    borderColor: "rgba(120, 184, 155, 0.25)",
   },
   debugText: {
-    color: "rgba(255,255,255,0.7)",
+    color: "#E5FFFF",
     fontSize: 11,
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
     lineHeight: 18,
-  },
-
-  // Sandbox Status Bar
-  sandboxStatusBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(41, 128, 185, 0.2)",
-    borderWidth: 1,
-    borderColor: "rgba(41, 128, 185, 0.4)",
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 18,
-    gap: 10,
-  },
-  sandboxStatusIcon: {
-    fontSize: 22,
-  },
-  sandboxStatusTextWrap: {
-    flex: 1,
-  },
-  sandboxStatusTitle: {
-    color: "#5ba4c9",
-    fontSize: 12,
-    fontWeight: "bold",
-  },
-  sandboxStatusDesc: {
-    color: "rgba(255, 255, 255, 0.7)",
-    fontSize: 11,
-    marginTop: 2,
-  },
-  sandboxStatusArrow: {
-    color: "#5ba4c9",
-    fontSize: 20,
-    fontWeight: "bold",
   },
 
   // Section Header
@@ -865,7 +877,7 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   sectionBadge: {
-    color: "#5ba4c9",
+    color: "#78B89B",
     fontSize: 12,
     fontWeight: "600",
   },
@@ -874,7 +886,7 @@ const styles = StyleSheet.create({
   reportCard: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#f0f0f0",
+    backgroundColor: "#2A835F",
     borderRadius: 14,
     padding: 12,
     marginBottom: 10,
@@ -889,12 +901,12 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: "#fff",
+    backgroundColor: "#12544F",
     justifyContent: "center",
     alignItems: "center",
     marginRight: 12,
     borderWidth: 2,
-    borderColor: "#e74c3c",
+    borderColor: "#78B89B",
   },
   reportIconOffline: {
     borderColor: "#2ecc71",
@@ -913,28 +925,28 @@ const styles = StyleSheet.create({
   reportTitle: {
     fontSize: 15,
     fontWeight: "bold",
-    color: "#1a2332",
+    color: "#fff",
     flex: 1,
   },
   offlineBadge: {
-    backgroundColor: "#2ecc71",
+    backgroundColor: "#12544F",
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
   offlineBadgeText: {
-    color: "#fff",
+    color: "#E5FFFF",
     fontSize: 9,
     fontWeight: "bold",
   },
   reportTime: {
     fontSize: 11,
-    color: "#666",
+    color: "rgba(255, 255, 255, 0.8)",
     marginTop: 2,
   },
   mediaFilenameTag: {
     fontSize: 10,
-    color: "#2980b9",
+    color: "#E5FFFF",
     marginTop: 2,
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
@@ -944,24 +956,24 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   reportDistance: {
-    backgroundColor: "#fff",
+    backgroundColor: "#12544F",
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "#ddd",
+    borderColor: "#78B89B",
   },
   reportDistanceText: {
     fontSize: 12,
     fontWeight: "bold",
-    color: "#1a2332",
+    color: "#fff",
   },
   deleteOfflineBtn: {
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
   deleteOfflineBtnText: {
-    color: "#e74c3c",
+    color: "#FFD2CA",
     fontSize: 10,
     fontWeight: "bold",
   },
@@ -972,15 +984,17 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   primaryButton: {
-    backgroundColor: "#5ba4c9",
+    backgroundColor: "#2A835F",
+    borderWidth: 1,
+    borderColor: "#78B89B",
     borderRadius: 30,
     paddingVertical: 16,
     alignItems: "center",
   },
   secondaryButton: {
-    backgroundColor: "rgba(91, 164, 201, 0.2)",
+    backgroundColor: "#2A835F",
     borderWidth: 1,
-    borderColor: "#5ba4c9",
+    borderColor: "#78B89B",
     borderRadius: 30,
     paddingVertical: 14,
     alignItems: "center",
@@ -999,7 +1013,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalContent: {
-    backgroundColor: "#1a2332",
+    backgroundColor: "#0E3B39",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 22,
@@ -1025,25 +1039,25 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   modalSectionTitle: {
-    color: "#5ba4c9",
+    color: "#78B89B",
     fontSize: 13,
     fontWeight: "bold",
     marginTop: 12,
     marginBottom: 8,
   },
   infoCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    backgroundColor: "rgba(18, 84, 79, 0.7)",
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.1)",
+    borderColor: "rgba(120, 184, 155, 0.25)",
     marginBottom: 10,
   },
   infoRow: {
     marginBottom: 8,
   },
   infoLabel: {
-    color: "rgba(255, 255, 255, 0.6)",
+    color: "rgba(255, 255, 255, 0.65)",
     fontSize: 11,
     marginBottom: 2,
   },
@@ -1063,13 +1077,13 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   infoValueToken: {
-    color: "rgba(255, 255, 255, 0.8)",
+    color: "rgba(255, 255, 255, 0.85)",
     fontSize: 11,
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
     flex: 1,
   },
   infoValueMono: {
-    color: "#5ba4c9",
+    color: "#ACD5C3",
     fontSize: 11,
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
@@ -1080,18 +1094,20 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   toggleBtn: {
-    backgroundColor: "rgba(91, 164, 201, 0.3)",
+    backgroundColor: "rgba(42, 131, 95, 0.6)",
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
   },
   toggleBtnText: {
-    color: "#5ba4c9",
+    color: "#E5FFFF",
     fontSize: 10,
     fontWeight: "bold",
   },
   modalPrimaryBtn: {
-    backgroundColor: "#5ba4c9",
+    backgroundColor: "#2A835F",
+    borderWidth: 1,
+    borderColor: "#78B89B",
     borderRadius: 20,
     paddingVertical: 14,
     alignItems: "center",

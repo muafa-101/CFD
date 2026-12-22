@@ -2,8 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {supabase} from "@/lib/supabase";
 
 /**
- * Data dummy untuk laporan kejadian di kota.
- * Digunakan sebagai contoh tampilan di landing page.
+ * Service laporan kejadian terintegrasi dengan Supabase dan cache AsyncStorage.
  */
 
 const REPORTS_CACHE_KEY = '@supabase_reports_cache_v1';
@@ -16,6 +15,7 @@ export interface Report {
   longitude: number;
   createdAt: Date;
   imageUri?: string;
+  userId?: string;
 }
 
 export async function fetchReportsFromSupabase(): Promise<Report[]> {
@@ -36,6 +36,7 @@ export async function fetchReportsFromSupabase(): Promise<Report[]> {
     longitude: row.longitude,
     createdAt: new Date(row.created_at),
     imageUri: row.image_uri ?? undefined,
+    userId: row.user_id ?? undefined,
   }));
 }
 
@@ -74,14 +75,20 @@ export async function loadReportsWithCache(): Promise<{
 }
 
 export async function createReportInSupabase(
-    report: Omit<Report, 'id' | 'createdAt'>
+    report: Omit<Report, 'id' | 'createdAt' | 'userId'>
 ): Promise<void> {
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) {
+    throw new Error('Anda harus login terlebih dahulu untuk mengirim laporan.');
+  }
+
   const { error } = await supabase.from('reports').insert({
     title: report.title,
     description: report.description,
     latitude: report.latitude,
     longitude: report.longitude,
     image_uri: report.imageUri ?? null,
+    user_id: user.id,
   });
 
   if (error) {
