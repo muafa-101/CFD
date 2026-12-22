@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -104,6 +104,20 @@ export default function LandingPage() {
   const [showSecureModal, setShowSecureModal] = useState(false);
   const [showFullNIK, setShowFullNIK] = useState(false);
   const [showFullToken, setShowFullToken] = useState(false);
+  const [selectedReport, setSelectedReport] = useState<{
+    id: string;
+    title: string;
+    description: string;
+    latitude: number;
+    longitude: number;
+    createdAt: Date;
+    imageUri?: string;
+    isOffline: boolean;
+    distance: number | null;
+  } | null>(null);
+
+  const mapRef = useRef<MapView | null>(null);
+  const hasCenteredMapRef = useRef(false);
 
   // Muat kredensial aman & statistik saat mount
   useEffect(() => {
@@ -174,6 +188,66 @@ export default function LandingPage() {
   useEffect(() => {
     startTracking();
   }, [startTracking]);
+
+  // Pusatkan peta sekali saat lokasi pertama kali didapat agar user tetap bebas menggeser peta
+  useEffect(() => {
+    if (location && mapRef.current && !hasCenteredMapRef.current) {
+      hasCenteredMapRef.current = true;
+      mapRef.current.animateToRegion(
+        {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          latitudeDelta: 0.015,
+          longitudeDelta: 0.015,
+        },
+        500
+      );
+    }
+  }, [location]);
+
+  const handleCenterOnUser = () => {
+    if (!location || !mapRef.current) return;
+    mapRef.current.animateToRegion(
+      {
+        latitude: location.latitude,
+        longitude: location.longitude,
+        latitudeDelta: 0.015,
+        longitudeDelta: 0.015,
+      },
+      500
+    );
+  };
+
+  const handleFitAllReports = () => {
+    if (!mapRef.current) return;
+    const coords = allReports.map((r) => ({
+      latitude: r.latitude,
+      longitude: r.longitude,
+    }));
+    if (location) {
+      coords.push({
+        latitude: location.latitude,
+        longitude: location.longitude,
+      });
+    }
+    if (coords.length === 0) return;
+    if (coords.length === 1) {
+      mapRef.current.animateToRegion(
+        {
+          latitude: coords[0].latitude,
+          longitude: coords[0].longitude,
+          latitudeDelta: 0.015,
+          longitudeDelta: 0.015,
+        },
+        500
+      );
+      return;
+    }
+    mapRef.current.fitToCoordinates(coords, {
+      edgePadding: { top: 45, right: 45, bottom: 45, left: 45 },
+      animated: true,
+    });
+  };
 
   // Hapus laporan offline tertentu
   const handleDeleteOfflineReport = async (report: LocalReport) => {
@@ -334,43 +408,85 @@ export default function LandingPage() {
 
             {/* ===== Peta Lokasi User (react-native-maps) ===== */}
             <View style={[styles.mapContainer, { height: mapHeight }]}>
-              {location ? (
-                <MapView
-                  style={styles.map}
-                  provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
-                  initialRegion={{
-                    latitude: location.latitude,
-                    longitude: location.longitude,
-                    latitudeDelta: 0.015,
-                    longitudeDelta: 0.015,
-                  }}
-                  region={{
-                    latitude: location.latitude,
-                    longitude: location.longitude,
-                    latitudeDelta: 0.015,
-                    longitudeDelta: 0.015,
-                  }}
-                  showsUserLocation
-                  showsMyLocationButton
-                >
-                  {/* Custom Markers untuk semua laporan (bawaan & offline sandbox) */}
-                  {allReports.map((report) => (
-                    <Marker
-                      key={report.id}
-                      coordinate={{
-                        latitude: report.latitude,
-                        longitude: report.longitude,
-                      }}
-                      title={report.title}
-                      description={
-                        report.isOffline
-                          ? `[Offline Sandbox] ${report.description}`
-                          : report.description
-                      }
-                      pinColor={report.isOffline ? "#2ecc71" : "#e74c3c"}
-                    />
-                  ))}
-                </MapView>
+              {location || allReports.length > 0 ? (
+                <>
+                  <MapView
+                    ref={mapRef}
+                    style={styles.map}
+                    provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
+                    initialRegion={{
+                      latitude:
+                        location?.latitude ??
+                        allReports[0]?.latitude ??
+                        -6.2088,
+                      longitude:
+                        location?.longitude ??
+                        allReports[0]?.longitude ??
+                        106.8456,
+                      latitudeDelta: 0.025,
+                      longitudeDelta: 0.025,
+                    }}
+                    showsUserLocation={Boolean(location)}
+                    showsMyLocationButton={false}
+                  >
+                    {/* Pin Lokasi Merah (Publik Supabase) & Hijau (Draft Offline) */}
+                    {reportsWithDistance.map((report) => (
+                      <Marker
+                        key={report.id}
+                        coordinate={{
+                          latitude: report.latitude,
+                          longitude: report.longitude,
+                        }}
+                        title={report.title}
+                        description={
+                          report.isOffline
+                            ? `[Offline Sandbox] ${report.description}`
+                            : report.description
+                        }
+                        anchor={{ x: 0.5, y: 1 }}
+                        tracksViewChanges={false}
+                        onPress={() => setSelectedReport(report)}
+                      >
+                        <View style={styles.pinWrapper}>
+                          <View
+                            style={[
+                              styles.pinBody,
+                              report.isOffline
+                                ? styles.pinBodyOffline
+                                : styles.pinBodyPublic,
+                            ]}
+                          >
+                            <View style={styles.pinInnerHole} />
+                          </View>
+                        </View>
+                      </Marker>
+                    ))}
+                  </MapView>
+
+                  {/* Tombol Kontrol Peta: Fokus Lokasi Saya & Lihat Semua Titik */}
+                  <View style={styles.mapControlsOverlay}>
+                    {location && (
+                      <TouchableOpacity
+                        style={styles.mapControlBtn}
+                        onPress={handleCenterOnUser}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.mapControlText}>🎯 Lokasi Saya</Text>
+                      </TouchableOpacity>
+                    )}
+                    {allReports.length > 0 && (
+                      <TouchableOpacity
+                        style={styles.mapControlBtn}
+                        onPress={handleFitAllReports}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.mapControlText}>
+                          🔴 Semua ({allReports.length})
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </>
               ) : errorMsg ? (
                 <View style={styles.mapPlaceholder}>
                   <TouchableOpacity
@@ -384,6 +500,23 @@ export default function LandingPage() {
               ) : (
                 <MapSkeleton height={mapHeight} />
               )}
+            </View>
+
+            {/* Legenda Peta Publik */}
+            <View style={styles.mapLegendBar}>
+              <View style={styles.legendItem}>
+                <View style={styles.legendDotRed} />
+                <Text style={styles.legendText}>
+                  {supabaseReports.length} Laporan Publik
+                </Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={styles.legendDotGreen} />
+                <Text style={styles.legendText}>
+                  {offlineReports.length} Offline
+                </Text>
+              </View>
+              <Text style={styles.legendHint}>Ketuk titik untuk detail</Text>
             </View>
 
             {/* ===== Informasi Tracking (Debug & Info) ===== */}
@@ -422,7 +555,11 @@ export default function LandingPage() {
                 .slice(0, 3)
                 .map((report, idx) => (
                 <AnimatedCardEntrance key={report.id} index={idx}>
-                  <View style={styles.reportCard}>
+                  <TouchableOpacity
+                    style={styles.reportCard}
+                    activeOpacity={0.85}
+                    onPress={() => setSelectedReport(report)}
+                  >
                     {report.imageUri ? (
                       <Image
                         source={{ uri: report.imageUri }}
@@ -488,7 +625,7 @@ export default function LandingPage() {
                         </TouchableOpacity>
                       )}
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 </AnimatedCardEntrance>
               ))
             )}
@@ -658,6 +795,108 @@ export default function LandingPage() {
                 <Text style={styles.modalPrimaryBtnText}>Tutup</Text>
               </TouchableOpacity>
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ===== Modal Detail Titik Laporan (Saat Titik Merah / Kartu Ditekan) ===== */}
+      <Modal
+        visible={Boolean(selectedReport)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedReport(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            {selectedReport && (
+              <>
+                <View style={styles.modalHeader}>
+                  <View style={styles.detailBadgeRow}>
+                    <View
+                      style={
+                        selectedReport.isOffline
+                          ? styles.legendDotGreen
+                          : styles.legendDotRed
+                      }
+                    />
+                    <Text style={styles.modalTitle} numberOfLines={1}>
+                      {selectedReport.isOffline
+                        ? "Draft Laporan Offline"
+                        : "Laporan Publik"}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setSelectedReport(null)}
+                    style={styles.modalCloseBtn}
+                  >
+                    <Text style={styles.modalCloseText}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView showsVerticalScrollIndicator={false}>
+                  {selectedReport.imageUri && (
+                    <Image
+                      source={{ uri: selectedReport.imageUri }}
+                      style={styles.detailImage}
+                      contentFit="cover"
+                    />
+                  )}
+
+                  <Text style={styles.detailTitle}>{selectedReport.title}</Text>
+                  <Text style={styles.detailMeta}>
+                    {formatRelativeTime(selectedReport.createdAt)}
+                    {selectedReport.distance !== null
+                      ? ` • Jarak: ${formatDistance(selectedReport.distance)}`
+                      : ""}
+                  </Text>
+
+                  <View style={styles.infoCard}>
+                    <Text style={styles.infoLabel}>Deskripsi Kejadian</Text>
+                    <Text style={styles.detailDescription}>
+                      {selectedReport.description}
+                    </Text>
+                  </View>
+
+                  <View style={styles.infoCard}>
+                    <Text style={styles.infoLabel}>Koordinat Lokasi</Text>
+                    <Text style={styles.infoValueMono}>
+                      {selectedReport.latitude.toFixed(6)},{" "}
+                      {selectedReport.longitude.toFixed(6)}
+                    </Text>
+                  </View>
+
+                  <View style={styles.detailActionRow}>
+                    <TouchableOpacity
+                      style={[styles.modalPrimaryBtn, styles.detailFocusBtn]}
+                      onPress={() => {
+                        const target = selectedReport;
+                        setSelectedReport(null);
+                        mapRef.current?.animateToRegion(
+                          {
+                            latitude: target.latitude,
+                            longitude: target.longitude,
+                            latitudeDelta: 0.008,
+                            longitudeDelta: 0.008,
+                          },
+                          500
+                        );
+                      }}
+                    >
+                      <Text style={styles.modalPrimaryBtnText}>
+                        📍 Fokus di Peta
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.modalPrimaryBtn, styles.detailCloseBtn]}
+                      onPress={() => setSelectedReport(null)}
+                    >
+                      <Text style={styles.modalPrimaryBtnText}>Tutup</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -1118,5 +1357,147 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontSize: 14,
     fontWeight: "bold",
+  },
+
+  // Custom Red/Green Teardrop Location Pin Markers
+  pinWrapper: {
+    width: 36,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "flex-start",
+    paddingTop: 3,
+  },
+  pinBody: {
+    width: 26,
+    height: 26,
+    borderTopLeftRadius: 13,
+    borderTopRightRadius: 13,
+    borderBottomLeftRadius: 13,
+    borderBottomRightRadius: 2,
+    transform: [{ rotate: "45deg" }],
+    justifyContent: "center",
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+  pinBodyPublic: {
+    backgroundColor: "#ef0a17",
+  },
+  pinBodyOffline: {
+    backgroundColor: "#2ecc71",
+  },
+  pinInnerHole: {
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    backgroundColor: "#ffffff",
+  },
+
+  // Map Overlay Controls & Legend
+  mapControlsOverlay: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    flexDirection: "row",
+    gap: 8,
+  },
+  mapControlBtn: {
+    backgroundColor: "rgba(8, 25, 31, 0.82)",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(172, 213, 195, 0.35)",
+  },
+  mapControlText: {
+    color: "#E5FFFF",
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  mapLegendBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 12,
+    marginBottom: 12,
+    paddingHorizontal: 4,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  legendDotRed: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#e74c3c",
+    borderWidth: 1.5,
+    borderColor: "#fff",
+  },
+  legendDotGreen: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#2ecc71",
+    borderWidth: 1.5,
+    borderColor: "#fff",
+  },
+  legendText: {
+    color: "rgba(229, 255, 255, 0.85)",
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  legendHint: {
+    color: "rgba(172, 213, 195, 0.65)",
+    fontSize: 11,
+    marginLeft: "auto",
+  },
+
+  // Report Detail Modal
+  detailBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+  },
+  detailImage: {
+    width: "100%",
+    height: 180,
+    borderRadius: 12,
+    marginBottom: 12,
+  },
+  detailTitle: {
+    color: "#E5FFFF",
+    fontSize: 18,
+    fontWeight: "bold",
+    marginBottom: 4,
+  },
+  detailMeta: {
+    color: "#ACD5C3",
+    fontSize: 12,
+    marginBottom: 14,
+  },
+  detailDescription: {
+    color: "#fff",
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  detailActionRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 6,
+  },
+  detailFocusBtn: {
+    flex: 1,
+  },
+  detailCloseBtn: {
+    flex: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    borderColor: "rgba(255, 255, 255, 0.25)",
   },
 });
