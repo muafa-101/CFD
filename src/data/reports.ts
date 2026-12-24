@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {supabase} from "@/lib/supabase";
+import {BUCKET_NAME, createStorageUploader, removeStorageObject} from "@/lib/s3";
 
 /**
  * Service laporan kejadian terintegrasi dengan Supabase dan cache AsyncStorage.
@@ -17,6 +18,12 @@ export interface Report {
   imageUri?: string;
   userId?: string;
 }
+
+const uploadReportMedia = createStorageUploader({
+  bucket: BUCKET_NAME,
+  folder: 'images',
+  upsert: false,
+});
 
 export async function fetchReportsFromSupabase(): Promise<Report[]> {
   const { data, error } = await supabase
@@ -75,23 +82,44 @@ export async function loadReportsWithCache(): Promise<{
 }
 
 export async function createReportInSupabase(
-    report: Omit<Report, 'id' | 'createdAt' | 'userId'>
+    report: Omit<Report, 'id' | 'createdAt' | 'userId'> & { imageMimeType?: string }
 ): Promise<void> {
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
   if (authError || !user) {
     throw new Error('Anda harus login terlebih dahulu untuk mengirim laporan.');
   }
 
-  const { error } = await supabase.from('reports').insert({
-    title: report.title,
-    description: report.description,
-    latitude: report.latitude,
-    longitude: report.longitude,
-    image_uri: report.imageUri ?? null,
-    user_id: user.id,
-  });
+  let uploadedKey: string | null = null;
 
-  if (error) {
+  try {
+    if (report.imageUri) {
+      const { key } = await uploadReportMedia(report.imageUri, {
+        folder: `${user.id}/reports`, // matches RLS (storage.foldername(name))[1] = auth.uid()
+        contentType: report.imageMimeType ?? 'image/jpeg',
+      });
+      uploadedKey = key;
+    }
+
+    const { error } = await supabase.from('reports').insert({
+      title: report.title,
+      description: report.description,
+      latitude: report.latitude,
+      longitude: report.longitude,
+      image_uri: uploadedKey,
+      user_id: user.id,
+    });
+
+    if (error) {
+      throw error;
+    }
+  } catch (error) {
+    if (uploadedKey) {
+      await removeStorageObject(BUCKET_NAME, uploadedKey).catch(() => {});
+    }
     throw error;
   }
 }

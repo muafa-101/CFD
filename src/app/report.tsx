@@ -39,6 +39,7 @@ import {
 } from "@/services/sandboxStorage";
 import { createReportInSupabase } from '@/data/reports';
 import {distinctUntilChanged, Subject, Subscription} from "rxjs";
+import {createStorageUploader} from "@/lib/s3";
 
 const logoSource = require("../../assets/LOGO CFD.png");
 
@@ -58,6 +59,7 @@ interface ReportPayload {
  * 2. Integrasi expo-file-system: Menyalin media foto ke Scoped Storage (documentDirectory) & simpan offline report.
  * 3. Just-In-Time Permissions: Izin Kamera, Galeri, dan Lokasi hanya diminta saat dibutuhkan disertai rationale.
  */
+
 export default function ReportPage() {
   const { requestLocationJIT, requestCameraJIT, requestMediaLibraryJIT } =
     useJustInTimePermissions();

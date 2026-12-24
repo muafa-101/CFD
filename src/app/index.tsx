@@ -41,6 +41,7 @@ import {
   LocalReport,
   SandboxStats,
 } from "@/services/sandboxStorage";
+import {resolveReportImageUri} from "@/lib/s3";
 
 const logoSource = require("../../assets/LOGO CFD.png");
 
@@ -553,81 +554,84 @@ export default function LandingPage() {
               reportsWithDistance
                 .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
                 .slice(0, 3)
-                .map((report, idx) => (
-                <AnimatedCardEntrance key={report.id} index={idx}>
-                  <TouchableOpacity
-                    style={styles.reportCard}
-                    activeOpacity={0.85}
-                    onPress={() => setSelectedReport(report)}
-                  >
-                    {report.imageUri ? (
-                      <Image
-                        source={{ uri: report.imageUri }}
-                        style={styles.reportThumbnail}
-                        contentFit="cover"
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.reportIcon,
-                          report.isOffline && styles.reportIconOffline,
-                        ]}
-                      >
-                        <Text style={styles.reportIconText}>
-                          {report.isOffline ? "📁" : "⚠️"}
-                        </Text>
-                      </View>
-                    )}
-
-                    <View style={styles.reportInfo}>
-                      <View style={styles.reportHeaderRow}>
-                        <Text style={styles.reportTitle} numberOfLines={1}>
-                          {report.title}
-                        </Text>
-                        {report.isOffline && (
-                          <View style={styles.offlineBadge}>
-                            <Text style={styles.offlineBadgeText}>OFFLINE</Text>
-                          </View>
-                        )}
-                      </View>
-
-                      <Text style={styles.reportTime}>
-                        {formatRelativeTime(report.createdAt)}
-                        {report.authorNIKMasked
-                          ? ` • NIK: ${report.authorNIKMasked}`
-                          : ""}
-                      </Text>
-
-                      {report.mediaFilename && (
-                        <Text style={styles.mediaFilenameTag} numberOfLines={1}>
-                          Sandbox: {report.mediaFilename}
-                        </Text>
-                      )}
-                    </View>
-
-                    <View style={styles.reportRightCol}>
-                      <View style={styles.reportDistance}>
-                        <Text style={styles.reportDistanceText}>
-                          {report.distance !== null
-                            ? formatDistance(report.distance)
-                            : "..."}
-                        </Text>
-                      </View>
-
-                      {report.isOffline && (
+                .map((report, idx) => {
+                  return (
+                      <AnimatedCardEntrance key={report.id} index={idx}>
                         <TouchableOpacity
-                          style={styles.deleteOfflineBtn}
-                          onPress={() =>
-                            handleDeleteOfflineReport(report as unknown as LocalReport)
-                          }
+                            style={styles.reportCard}
+                            activeOpacity={0.85}
+                            onPress={() => setSelectedReport(report)}
                         >
-                          <Text style={styles.deleteOfflineBtnText}>Hapus</Text>
+                          {report.imageUri ? (
+                              <Image
+                                  source={{ uri: resolveReportImageUri(report.imageUri) }}
+                                  style={styles.reportThumbnail}
+                                  contentFit="cover"
+                              />
+                          ) : (
+                              <View
+                                  style={[
+                                    styles.reportIcon,
+                                    report.isOffline && styles.reportIconOffline,
+                                  ]}
+                              >
+                                <Text style={styles.reportIconText}>
+                                  {report.isOffline ? "📁" : "⚠️"}
+                                </Text>
+                              </View>
+                          )}
+
+                          <View style={styles.reportInfo}>
+                            <View style={styles.reportHeaderRow}>
+                              <Text style={styles.reportTitle} numberOfLines={1}>
+                                {report.title}
+                              </Text>
+                              {report.isOffline && (
+                                  <View style={styles.offlineBadge}>
+                                    <Text style={styles.offlineBadgeText}>OFFLINE</Text>
+                                  </View>
+                              )}
+                            </View>
+
+                            <Text style={styles.reportTime}>
+                              {formatRelativeTime(report.createdAt)}
+                              {report.authorNIKMasked
+                                  ? ` • NIK: ${report.authorNIKMasked}`
+                                  : ""}
+                            </Text>
+
+                            {report.mediaFilename && (
+                                <Text style={styles.mediaFilenameTag} numberOfLines={1}>
+                                  Sandbox: {report.mediaFilename}
+                                </Text>
+                            )}
+                          </View>
+
+                          <View style={styles.reportRightCol}>
+                            <View style={styles.reportDistance}>
+                              <Text style={styles.reportDistanceText}>
+                                {report.distance !== null
+                                    ? formatDistance(report.distance)
+                                    : "..."}
+                              </Text>
+                            </View>
+
+                            {report.isOffline && (
+                                <TouchableOpacity
+                                    style={styles.deleteOfflineBtn}
+                                    onPress={() =>
+                                        handleDeleteOfflineReport(report as unknown as LocalReport)
+                                    }
+                                >
+                                  <Text style={styles.deleteOfflineBtnText}>Hapus</Text>
+                                </TouchableOpacity>
+                            )}
+                          </View>
                         </TouchableOpacity>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                </AnimatedCardEntrance>
-              ))
+                      </AnimatedCardEntrance>
+                  )
+                }
+              )
             )}
 
             {/* ===== Tombol Aksi ===== */}
@@ -836,7 +840,7 @@ export default function LandingPage() {
                 <ScrollView showsVerticalScrollIndicator={false}>
                   {selectedReport.imageUri && (
                     <Image
-                      source={{ uri: selectedReport.imageUri }}
+                      source={{ uri: resolveReportImageUri(selectedReport.imageUri) }}
                       style={styles.detailImage}
                       contentFit="cover"
                     />
