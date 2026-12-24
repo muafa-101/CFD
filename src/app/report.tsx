@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useRef } from "react";
 import {
   View,
   Text,
@@ -26,30 +26,14 @@ import {
 } from "@/components/AnimatedUI";
 import { MediaProcessingSkeleton } from "@/components/SkeletonLoader";
 import {
-  getUserCredentials,
-  initDefaultCredentialsIfNeeded,
-  maskNIK,
-  UserCredentials,
-} from "@/services/secureStorage";
-import {
   saveMediaToSandbox,
   saveReportOffline,
   deleteMediaFromSandbox,
   formatBytes,
 } from "@/services/sandboxStorage";
 import { createReportInSupabase } from '@/data/reports';
-import {distinctUntilChanged, Subject, Subscription} from "rxjs";
-import {createStorageUploader} from "@/lib/s3";
 
 const logoSource = require("../../assets/LOGO CFD.png");
-
-interface ReportPayload {
-  title: string;
-  description: string;
-  latitude: number;
-  longitude: number;
-  imageUri?: string;
-}
 
 /**
  * Pertemuan 10: Milestone 2 — Offline-First Architecture & Secure Storage Integration
@@ -71,11 +55,10 @@ export default function ReportPage() {
   } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const submitSubject$ = useMemo(() => new Subject<ReportPayload>(), []);
+  const submittingRef = useRef(false);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [userCreds, setUserCreds] = useState<UserCredentials | null>(null);
 
   // State media sandbox
   const [mediaUri, setMediaUri] = useState<string | null>(null);
@@ -91,51 +74,17 @@ export default function ReportPage() {
     longitude: number;
   } | null>(null);
 
-  useEffect(() => {
-    const sub: Subscription = submitSubject$
-        .pipe(
-            distinctUntilChanged((prev, curr) => {
-              const prevKey = `${prev.title}|${prev.description}|${prev.latitude}|${prev.longitude}|${prev.imageUri ?? ''}`;
-              const currKey = `${curr.title}|${curr.description}|${curr.latitude}|${curr.longitude}|${curr.imageUri ?? ''}`;
-              return prevKey === currKey;
-            })
-        )
-        .subscribe(async (payload) => {
-          try {
-            setIsSubmitting(true);
-
-            await createReportInSupabase(payload);
-
-            setTitle('');
-            setDescription('');
-            setMediaUri(null);
-
-            Alert.alert('Berhasil', 'Laporan berhasil disimpan secara online.', [
-              {
-                text: 'OK',
-                onPress: () => router.back(),
-              },
-            ]);
-          } catch (err: any) {
-            console.error('Submit online error:', err);
-            Alert.alert(
-                'Gagal Menyimpan',
-                err?.message || 'Terjadi kesalahan saat menyimpan laporan ke server.'
-            );
-          } finally {
-            setIsSubmitting(false);
-          }
-        });
-
-    return () => {
-      sub.unsubscribe();
-      submitSubject$.complete();
-    };
-  }, [submitSubject$]);
+  const navigateBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  };
 
   // Submit to supabase
   const handleSubmitOnline = async () => {
-    if (isSubmitting) return;
+    if (submittingRef.current) return;
 
     if (!title.trim() || !description.trim()) {
       Alert.alert('Data Belum Lengkap', 'Judul dan deskripsi laporan wajib diisi.');
@@ -147,23 +96,38 @@ export default function ReportPage() {
       return;
     }
 
-    submitSubject$.next({
-      title: title.trim(),
-      description: description.trim(),
-      latitude: capturedCoords.latitude,
-      longitude: capturedCoords.longitude,
-      imageUri: mediaUri ?? undefined,
-    });
-  };
+    submittingRef.current = true;
+    setIsSubmitting(true);
 
-  // Muat kredensial pelapor dari hardware-backed SecureStore
-  useEffect(() => {
-    async function loadCreds() {
-      const creds = await initDefaultCredentialsIfNeeded();
-      setUserCreds(creds);
+    try {
+      await createReportInSupabase({
+        title: title.trim(),
+        description: description.trim(),
+        latitude: capturedCoords.latitude,
+        longitude: capturedCoords.longitude,
+        imageUri: mediaUri ?? undefined,
+      });
+
+      setTitle('');
+      setDescription('');
+      setMediaUri(null);
+      setMediaFilename(null);
+      setMediaSize(0);
+
+      Alert.alert('Berhasil', 'Laporan berhasil disimpan secara online.', [
+        { text: 'OK', onPress: navigateBack },
+      ]);
+    } catch (err: any) {
+      console.error('Submit online error:', err);
+      Alert.alert(
+        'Gagal Menyimpan',
+        err?.message || 'Terjadi kesalahan saat menyimpan laporan ke server.'
+      );
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
-    loadCreds();
-  }, []);
+  };
 
   // Alur Just-In-Time untuk pengambilan foto via Kamera
   const handlePickFromCamera = async () => {
@@ -270,6 +234,8 @@ export default function ReportPage() {
 
   // Kirim & Simpan Laporan secara Offline-First
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
+
     if (!title.trim()) {
       Alert.alert("Perhatian", "Mohon isi judul laporan kejadian.");
       return;
@@ -283,30 +249,40 @@ export default function ReportPage() {
       return;
     }
 
-    const currentCreds = userCreds ?? (await getUserCredentials());
+    submittingRef.current = true;
+    setIsSubmitting(true);
 
-    const newReport = {
-      id: "offline_" + Date.now().toString(),
-      title: title.trim(),
-      description: description.trim(),
-      latitude: capturedCoords.latitude,
-      longitude: capturedCoords.longitude,
-      createdAt: new Date().toISOString(),
-      mediaUri: mediaUri ?? undefined,
-      mediaFilename: mediaFilename ?? undefined,
-      mediaSize: mediaSize > 0 ? mediaSize : undefined,
-      authorNIKMasked: currentCreds ? maskNIK(currentCreds.nik) : undefined,
-      isOffline: true,
-    };
+    try {
+      const newReport = {
+        id: "offline_" + Date.now().toString(),
+        title: title.trim(),
+        description: description.trim(),
+        latitude: capturedCoords.latitude,
+        longitude: capturedCoords.longitude,
+        createdAt: new Date().toISOString(),
+        mediaUri: mediaUri ?? undefined,
+        mediaFilename: mediaFilename ?? undefined,
+        mediaSize: mediaSize > 0 ? mediaSize : undefined,
+        isOffline: true,
+      };
 
-    // Simpan ke sandbox JSON file (Scoped Storage Offline-First)
-    await saveReportOffline(newReport);
+      // Simpan ke sandbox JSON file (Scoped Storage Offline-First)
+      await saveReportOffline(newReport);
 
-    Alert.alert(
-      "Laporan Tersimpan Offline ✅",
-      `"${title}" berhasil disimpan di Scoped Storage (documentDirectory).\nData pelapor terenkripsi hardware-backed SecureStore.`,
-      [{ text: "Selesai", onPress: () => router.back() }]
-    );
+      Alert.alert(
+        "Laporan Tersimpan Offline ✅",
+        `"${title.trim()}" berhasil disimpan di penyimpanan lokal perangkat.`,
+        [{ text: "Selesai", onPress: navigateBack }]
+      );
+    } catch (err: any) {
+      Alert.alert(
+        "Gagal Menyimpan",
+        err?.message || "Terjadi kesalahan saat menyimpan laporan offline."
+      );
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -334,7 +310,7 @@ export default function ReportPage() {
           <View style={styles.headerTopRow}>
             <AnimatedPressableScale
               style={styles.backButton}
-              onPress={() => router.back()}
+              onPress={navigateBack}
               accessibilityLabel="Kembali ke beranda"
             >
               <Text style={styles.backButtonText}>← Kembali</Text>
@@ -347,23 +323,6 @@ export default function ReportPage() {
           </View>
 
           <Text style={styles.pageTitle}>Buat Laporan Baru</Text>
-
-          {/* Deliverable 1: Identity Badge dari SecureStore */}
-          {userCreds && (
-            <AnimatedCardEntrance index={0}>
-              <View style={styles.secureBadgeContainer}>
-                <Text style={styles.secureBadgeIcon}>🔐</Text>
-                <View style={styles.secureBadgeTextWrap}>
-                  <Text style={styles.secureBadgeTitle}>
-                    Identitas Terenkripsi (SecureStore)
-                  </Text>
-                  <Text style={styles.secureBadgeSubtitle}>
-                    Pelapor: {userCreds.name} • NIK: {maskNIK(userCreds.nik)}
-                  </Text>
-                </View>
-              </View>
-            </AnimatedCardEntrance>
-          )}
 
           <View style={useTwoColumns ? styles.twoColumnRow : styles.singleColumn}>
             {/* ===== Kolom Kiri (atau Atas di Portrait): Media & Lokasi ===== */}
@@ -526,8 +485,9 @@ export default function ReportPage() {
 
               {/* Tombol Simpan Laporan Offline */}
               <AnimatedPressableScale
-                style={styles.submitButton}
+                style={[styles.submitButton, isSubmitting && { opacity: 0.6 }]}
                 onPress={handleSubmit}
+                disabled={isSubmitting}
                 accessibilityLabel="Simpan laporan offline"
               >
                 <Text style={styles.submitButtonText}>
@@ -655,35 +615,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: "bold",
     marginBottom: 16,
-  },
-
-  // Secure Badge
-  secureBadgeContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(42, 131, 95, 0.28)",
-    borderWidth: 1,
-    borderColor: "rgba(120, 184, 155, 0.5)",
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 16,
-    gap: 12,
-  },
-  secureBadgeIcon: {
-    fontSize: 22,
-  },
-  secureBadgeTextWrap: {
-    flex: 1,
-  },
-  secureBadgeTitle: {
-    color: "#ACD5C3",
-    fontSize: 12,
-    fontWeight: "bold",
-  },
-  secureBadgeSubtitle: {
-    color: "rgba(255, 255, 255, 0.8)",
-    fontSize: 12,
-    marginTop: 2,
   },
 
   // Upload Box

@@ -50,8 +50,7 @@ export default function SignInPage() {
         Alert.alert("Gagal Masuk", error.message);
         return;
       }
-
-      router.replace("/");
+      // RootLayout's onAuthStateChange handles redirecting to "/"
     } catch (err: any) {
       Alert.alert("Gagal Masuk", err?.message ?? "Terjadi kesalahan saat masuk.");
     } finally {

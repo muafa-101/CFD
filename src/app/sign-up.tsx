@@ -70,11 +70,10 @@ export default function SignUpPage() {
         return;
       }
 
-      if (data.session) {
-        router.replace("/");
-      } else {
+      if (!data.session) {
         router.replace("/sign-in");
       }
+      // When data.session exists, RootLayout's onAuthStateChange redirects to "/"
     } catch (err: any) {
       Alert.alert("Gagal Mendaftar", err?.message ?? "Terjadi kesalahan saat mendaftar.");
     } finally {
@@ -104,7 +103,9 @@ export default function SignUpPage() {
           <AnimatedCardEntrance index={0} style={styles.inner}>
             <AnimatedPressableScale
               style={styles.backButton}
-              onPress={() => router.back()}
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace("/sign-in")
+              }
               accessibilityLabel="Kembali ke halaman masuk"
             >
               <Text style={styles.backButtonText}>← Kembali</Text>

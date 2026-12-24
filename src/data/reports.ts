@@ -7,6 +7,25 @@ import {BUCKET_NAME, createStorageUploader, removeStorageObject} from "@/lib/s3"
  */
 
 const REPORTS_CACHE_KEY = '@supabase_reports_cache_v1';
+const REQUEST_TIMEOUT_MS = 15000;
+
+function withTimeout<T>(promise: PromiseLike<T>, ms = REQUEST_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('Koneksi ke server melebihi batas waktu.'));
+    }, ms);
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 export interface Report {
   id: string;
@@ -25,11 +44,26 @@ const uploadReportMedia = createStorageUploader({
   upsert: false,
 });
 
+export async function getCachedReports(): Promise<Report[]> {
+  try {
+    const rawCache = await AsyncStorage.getItem(REPORTS_CACHE_KEY);
+    if (!rawCache) return [];
+    return JSON.parse(rawCache).map((item: any) => ({
+      ...item,
+      createdAt: new Date(item.createdAt),
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchReportsFromSupabase(): Promise<Report[]> {
-  const { data, error } = await supabase
+  const { data, error } = await withTimeout(
+    supabase
       .from('reports')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+  );
 
   if (error) {
     throw new Error(error.message);
@@ -63,19 +97,8 @@ export async function loadReportsWithCache(): Promise<{
   } catch (err) {
     // 2. Offline / error: read directly from AsyncStorage cache
     console.warn('Offline or fetch failed, reading from cache:', err);
-
-    const rawCache = await AsyncStorage.getItem(REPORTS_CACHE_KEY);
-    if (!rawCache) {
-      return { reports: [], usingCache: true };
-    }
-
-    const cachedReports: Report[] = JSON.parse(rawCache).map((item: any) => ({
-      ...item,
-      createdAt: new Date(item.createdAt),
-    }));
-
     return {
-      reports: cachedReports,
+      reports: await getCachedReports(),
       usingCache: true,
     };
   }

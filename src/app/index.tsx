@@ -27,21 +27,12 @@ import {
 } from "@/components/AnimatedUI";
 import { MapSkeleton, ReportListSkeleton } from "@/components/SkeletonLoader";
 import {
-  initDefaultCredentialsIfNeeded,
-  maskNIK,
-  maskToken,
-  UserCredentials,
-  isSecureStoreSupported,
-} from "@/services/secureStorage";
-import {
   getOfflineReports,
-  getSandboxStats,
   deleteMediaFromSandbox,
-  formatBytes,
   LocalReport,
-  SandboxStats,
 } from "@/services/sandboxStorage";
-import {resolveReportImageUri} from "@/lib/s3";
+import { resolveReportImageUri } from "@/lib/s3";
+import type { User } from "@supabase/supabase-js";
 
 const logoSource = require("../../assets/LOGO CFD.png");
 
@@ -60,12 +51,10 @@ export default function LandingPage() {
   const { useTwoColumns, horizontalPadding, mapHeight } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
 
-  const [userCreds, setUserCreds] = useState<UserCredentials | null>(null);
+  const [authUser, setAuthUser] = useState<User | null>(null);
   const [authUserName, setAuthUserName] = useState<string | null>(null);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
   const [offlineReports, setOfflineReports] = useState<LocalReport[]>([]);
-  const [sandboxStats, setSandboxStats] = useState<SandboxStats | null>(null);
-  const [isHardwareBacked, setIsHardwareBacked] = useState(false);
   const [supabaseReports, setSupabaseReports] = useState<Report[]>([]);
   const [isLoadingReports, setIsLoadingReports] = useState(true);
 
@@ -102,9 +91,7 @@ export default function LandingPage() {
   }, [loadReports]);
 
   // Modal State
-  const [showSecureModal, setShowSecureModal] = useState(false);
-  const [showFullNIK, setShowFullNIK] = useState(false);
-  const [showFullToken, setShowFullToken] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [selectedReport, setSelectedReport] = useState<{
     id: string;
     title: string;
@@ -120,15 +107,12 @@ export default function LandingPage() {
   const mapRef = useRef<MapView | null>(null);
   const hasCenteredMapRef = useRef(false);
 
-  // Muat kredensial aman & statistik saat mount
+  // Muat profil pengguna saat mount
   useEffect(() => {
-    async function loadSecurityInfo() {
-      const creds = await initDefaultCredentialsIfNeeded();
-      setUserCreds(creds);
-      const supported = await isSecureStoreSupported();
-      setIsHardwareBacked(supported);
+    async function loadUserProfile() {
       const { data } = await supabase.auth.getUser();
       if (data.user) {
+        setAuthUser(data.user);
         setAuthUserEmail(data.user.email ?? null);
         setAuthUserName(
           (data.user.user_metadata?.full_name as string | undefined) ??
@@ -137,7 +121,7 @@ export default function LandingPage() {
         );
       }
     }
-    loadSecurityInfo();
+    loadUserProfile();
   }, []);
 
   const handleSignOut = () => {
@@ -147,27 +131,26 @@ export default function LandingPage() {
         text: "Keluar",
         style: "destructive",
         onPress: async () => {
-          const { error } = await supabase.auth.signOut();
+          setShowProfileModal(false);
+          // scope: "local" clears the session immediately even offline/slow network;
+          // RootLayout's onAuthStateChange redirects to /sign-in once.
+          const { error } = await supabase.auth.signOut({ scope: "local" });
           if (error) {
             Alert.alert("Gagal Keluar", error.message);
-            return;
           }
-          router.replace("/sign-in");
         },
       },
     ]);
   };
 
-  // Refresh laporan offline & sandbox stats setiap kali halaman mendapatkan fokus
+  // Refresh laporan offline setiap kali halaman mendapatkan fokus
   useFocusEffect(
     useCallback(() => {
       let isMounted = true;
       async function refreshOfflineData() {
         const reports = await getOfflineReports();
-        const stats = await getSandboxStats();
         if (isMounted) {
           setOfflineReports(reports);
-          setSandboxStats(stats);
         }
       }
       refreshOfflineData();
@@ -276,8 +259,6 @@ export default function LandingPage() {
               );
             }
             setOfflineReports(filtered);
-            const stats = await getSandboxStats();
-            setSandboxStats(stats);
           },
         },
       ]
@@ -348,11 +329,11 @@ export default function LandingPage() {
         <View style={useTwoColumns ? styles.twoColumnRow : styles.singleColumn}>
           {/* ===== Kolom Kiri (atau Atas di Portrait): User Info, Map, Sandbox ===== */}
           <View style={useTwoColumns ? styles.leftColumn : undefined}>
-            {/* ===== Deliverable 1: Informasi User & Status SecureStore ===== */}
+            {/* ===== Informasi User ===== */}
             <AnimatedPressableScale
               style={styles.userCard}
-              onPress={() => setShowSecureModal(true)}
-              accessibilityLabel="Informasi pengguna dan status SecureStore"
+              onPress={() => setShowProfileModal(true)}
+              accessibilityLabel="Informasi profil pengguna"
             >
               <View style={styles.userAvatar}>
                 <Text style={styles.userAvatarText}>👤</Text>
@@ -360,7 +341,7 @@ export default function LandingPage() {
               <View style={styles.userInfo}>
                 <View style={styles.userNameRow}>
                   <Text style={styles.userName} numberOfLines={1}>
-                    {authUserName ?? (userCreds ? userCreds.name : "Pengguna")}
+                    {authUserName ?? "Pengguna"}
                   </Text>
                   <TouchableOpacity
                     style={styles.logoutPill}
@@ -371,8 +352,7 @@ export default function LandingPage() {
                   </TouchableOpacity>
                 </View>
                 <Text style={styles.userNikText} numberOfLines={1}>
-                  {authUserEmail ??
-                    `NIK: ${userCreds ? maskNIK(userCreds.nik) : "317101******0001"}`}
+                  {authUserEmail ?? "Ketuk untuk melihat profil"}
                 </Text>
                 {isTracking ? (
                   <View style={styles.trackingBadgeRow}>
@@ -655,21 +635,19 @@ export default function LandingPage() {
           </View>
         </View>
 
-      {/* ===== Modal Secure Storage & Scoped Storage Manager ===== */}
+      {/* ===== Modal Profil Pengguna ===== */}
       <Modal
-        visible={showSecureModal}
+        visible={showProfileModal}
         transparent
         animationType="slide"
-        onRequestClose={() => setShowSecureModal(false)}
+        onRequestClose={() => setShowProfileModal(false)}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                🔐 Milestone 2: Security & Storage
-              </Text>
+              <Text style={styles.modalTitle}>👤 Profil Pengguna</Text>
               <TouchableOpacity
-                onPress={() => setShowSecureModal(false)}
+                onPress={() => setShowProfileModal(false)}
                 style={styles.modalCloseBtn}
               >
                 <Text style={styles.modalCloseText}>✕</Text>
@@ -677,127 +655,70 @@ export default function LandingPage() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
-              {/* Deliverable 1: SecureStore Inspector */}
-              <Text style={styles.modalSectionTitle}>
-                1. Hardware-Backed SecureStore (expo-secure-store)
-              </Text>
               <View style={styles.infoCard}>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Status Keystore/Keychain:</Text>
-                  <Text style={styles.infoValueSuccess}>
-                    {isHardwareBacked ? "✅ Hardware-Backed Aktif" : "✅ Enkripsi Siap"}
-                  </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Nama Pengguna:</Text>
+                  <Text style={styles.infoLabel}>Nama Lengkap</Text>
                   <Text style={styles.infoValue}>
-                    {userCreds?.name ?? "Iwan Kusnandar"}
-                  </Text>
-                </View>
-
-                {/* NIK with Show/Hide toggle */}
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>NIK (Terkunci Keystore):</Text>
-                  <View style={styles.valueWithToggle}>
-                    <Text style={styles.infoValueHighlight}>
-                      {showFullNIK
-                        ? userCreds?.nik ?? "-"
-                        : maskNIK(userCreds?.nik ?? "")}
-                    </Text>
-                    <TouchableOpacity
-                      onPress={() => setShowFullNIK(!showFullNIK)}
-                      style={styles.toggleBtn}
-                    >
-                      <Text style={styles.toggleBtnText}>
-                        {showFullNIK ? "Sembunyikan" : "Tampilkan"}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Token with Show/Hide toggle */}
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Session JWT Token:</Text>
-                  <View style={styles.valueWithToggle}>
-                    <Text style={styles.infoValueToken} numberOfLines={1}>
-                      {showFullToken
-                        ? userCreds?.token ?? "-"
-                        : maskToken(userCreds?.token ?? "")}
-                    </Text>
-                    <TouchableOpacity
-                      onPress={() => setShowFullToken(!showFullToken)}
-                      style={styles.toggleBtn}
-                    >
-                      <Text style={styles.toggleBtnText}>
-                        {showFullToken ? "Sembunyikan" : "Tampilkan"}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </View>
-
-              {/* Deliverable 2: Scoped Storage Inspector */}
-              <Text style={styles.modalSectionTitle}>
-                2. Scoped Storage Sandbox (expo-file-system)
-              </Text>
-              <View style={styles.infoCard}>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Root Direktori Sandbox:</Text>
-                  <Text style={styles.infoValueMono} numberOfLines={2}>
-                    FileSystem.documentDirectory
+                    {authUserName ?? "Pengguna"}
                   </Text>
                 </View>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Jumlah Berkas Media:</Text>
+                  <Text style={styles.infoLabel}>Email</Text>
+                  <Text style={styles.infoValue}>{authUserEmail ?? "-"}</Text>
+                </View>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>ID Pengguna</Text>
+                  <Text style={styles.infoValueMono} selectable>
+                    {authUser?.id ?? "-"}
+                  </Text>
+                </View>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Bergabung Sejak</Text>
                   <Text style={styles.infoValue}>
-                    {sandboxStats?.mediaCount ?? 0} file media
-                  </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Total Penggunaan Storage:</Text>
-                  <Text style={styles.infoValue}>
-                    {formatBytes(sandboxStats?.totalSizeBytes ?? 0)}
-                  </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Laporan Tersimpan Offline:</Text>
-                  <Text style={styles.infoValueHighlight}>
-                    {offlineReports.length} laporan
+                    {authUser?.created_at
+                      ? new Date(authUser.created_at).toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })
+                      : "-"}
                   </Text>
                 </View>
               </View>
 
-              {/* Deliverable 3: Just-In-Time Permissions Summary */}
-              <Text style={styles.modalSectionTitle}>
-                3. Alur Izin Runtime Just-In-Time (JIT)
-              </Text>
               <View style={styles.infoCard}>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>📍 Izin Lokasi:</Text>
-                  <Text style={styles.infoValue}>
-                    {isTracking ? "✅ Granted (Aktif)" : "⏳ Diminta Saat Aksi"}
+                  <Text style={styles.infoLabel}>Status GPS</Text>
+                  <Text
+                    style={
+                      isTracking ? styles.infoValueSuccess : styles.infoValueHighlight
+                    }
+                  >
+                    {isTracking ? "Aktif" : "Belum Aktif"}
                   </Text>
                 </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>📷 Izin Kamera:</Text>
+                <View style={[styles.infoRow, { marginBottom: 0 }]}>
+                  <Text style={styles.infoLabel}>Laporan Tersimpan</Text>
                   <Text style={styles.infoValue}>
-                    ⏳ Diminta Saat Ambil Foto
-                  </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>🖼️ Izin Media Storage:</Text>
-                  <Text style={styles.infoValue}>
-                    ⏳ Diminta Saat Buka Galeri
+                    {supabaseReports.length} Online • {offlineReports.length} Offline
                   </Text>
                 </View>
               </View>
 
-              <TouchableOpacity
-                style={styles.modalPrimaryBtn}
-                onPress={() => setShowSecureModal(false)}
-              >
-                <Text style={styles.modalPrimaryBtnText}>Tutup</Text>
-              </TouchableOpacity>
+              <View style={styles.detailActionRow}>
+                <TouchableOpacity
+                  style={[styles.modalPrimaryBtn, styles.modalLogoutBtn]}
+                  onPress={handleSignOut}
+                >
+                  <Text style={styles.modalPrimaryBtnText}>Keluar Akun</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modalPrimaryBtn, styles.detailCloseBtn]}
+                  onPress={() => setShowProfileModal(false)}
+                >
+                  <Text style={styles.modalPrimaryBtnText}>Tutup</Text>
+                </TouchableOpacity>
+              </View>
             </ScrollView>
           </View>
         </View>
@@ -1503,5 +1424,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(255, 255, 255, 0.12)",
     borderColor: "rgba(255, 255, 255, 0.25)",
+  },
+  modalLogoutBtn: {
+    flex: 1,
+    backgroundColor: "rgba(231, 76, 60, 0.25)",
+    borderColor: "rgba(231, 76, 60, 0.55)",
   },
 });

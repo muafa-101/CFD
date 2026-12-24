@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -16,7 +16,13 @@ import { useLocationTracking } from "@/hooks/useLocationTracking";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import { AppBackground } from "@/components/AppBackground";
 import { haversineDistance, formatDistance } from "@/utils/haversine";
-import { Report, loadReportsWithCache, formatRelativeTime } from "@/data/reports";
+import {
+  Report,
+  getCachedReports,
+  loadReportsWithCache,
+  formatRelativeTime,
+} from "@/data/reports";
+import { resolveReportImageUri } from "@/lib/s3";
 import {
   getOfflineReports,
   deleteMediaFromSandbox,
@@ -47,18 +53,46 @@ export default function ReportsDetailPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const loadAllReports = useCallback(async () => {
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const loadAllReports = useCallback(async (isRefresh = false) => {
     try {
-      const [onlineResult, localList] = await Promise.all([
+      // Render local offline & cached reports immediately so UI never stalls
+      if (!isRefresh) {
+        const [localList, cachedOnline] = await Promise.all([
+          getOfflineReports(),
+          getCachedReports(),
+        ]);
+        if (!isMountedRef.current) return;
+        setOfflineReports(localList);
+        if (cachedOnline.length > 0) {
+          setOnlineReports(cachedOnline);
+          setIsLoading(false);
+        } else if (localList.length > 0) {
+          setIsLoading(false);
+        }
+      }
+
+      const [onlineResult, freshLocalList] = await Promise.all([
         loadReportsWithCache(),
         getOfflineReports(),
       ]);
+      if (!isMountedRef.current) return;
       setOnlineReports(onlineResult.reports);
       setUsingCache(onlineResult.usingCache);
-      setOfflineReports(localList);
+      setOfflineReports(freshLocalList);
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (isMountedRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, []);
 
@@ -74,7 +108,7 @@ export default function ReportsDetailPage() {
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    loadAllReports();
+    loadAllReports(true);
   };
 
   const handleDeleteOfflineReport = (report: DetailedReportItem) => {
@@ -151,7 +185,7 @@ export default function ReportsDetailPage() {
         <View style={styles.headerTopRow}>
           <AnimatedPressableScale
             style={styles.backButton}
-            onPress={() => router.back()}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
             accessibilityLabel="Kembali ke beranda"
           >
             <Text style={styles.backButtonText}>← Kembali</Text>
@@ -203,12 +237,17 @@ export default function ReportsDetailPage() {
                 )
               : null;
 
+            const resolvedImageUri = resolveReportImageUri(
+              report.imageUri,
+              report.isOffline
+            );
+
             return (
               <AnimatedCardEntrance key={report.id} index={idx}>
                 <View style={styles.card}>
-                  {report.imageUri && (
+                  {resolvedImageUri && (
                     <Image
-                      source={{ uri: report.imageUri }}
+                      source={{ uri: resolvedImageUri }}
                       style={styles.image}
                       contentFit="cover"
                     />
