@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
-import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
+import { LeafletMap } from "@/components/LeafletMap";
 import { router } from "expo-router";
 import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
@@ -413,26 +413,21 @@ export default function ReportPage() {
               {capturedCoords && (
                 <AnimatedCardEntrance index={2}>
                   <View style={styles.miniMapContainer}>
-                    <MapView
+                    <LeafletMap
+                      key={`${capturedCoords.latitude.toFixed(5)},${capturedCoords.longitude.toFixed(5)}`}
                       style={[styles.miniMap, { height: miniMapHeight }]}
-                      provider={
-                        Platform.OS === "android" ? PROVIDER_GOOGLE : undefined
-                      }
-                      region={{
-                        latitude: capturedCoords.latitude,
-                        longitude: capturedCoords.longitude,
-                        latitudeDelta: 0.005,
-                        longitudeDelta: 0.005,
-                      }}
-                      scrollEnabled={false}
-                      zoomEnabled={false}
-                    >
-                      <Marker
-                        coordinate={capturedCoords}
-                        title="Lokasi Kejadian"
-                        pinColor="#e74c3c"
-                      />
-                    </MapView>
+                      initialCenter={capturedCoords}
+                      initialZoom={16}
+                      interactive={false}
+                      markers={[
+                        {
+                          id: "selected-location",
+                          latitude: capturedCoords.latitude,
+                          longitude: capturedCoords.longitude,
+                          title: "Lokasi Kejadian",
+                        },
+                      ]}
+                    />
                     <Text style={styles.coordsText}>
                       {capturedCoords.latitude.toFixed(6)},{" "}
                       {capturedCoords.longitude.toFixed(6)}

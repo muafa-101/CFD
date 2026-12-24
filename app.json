@@ -31,12 +31,7 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.RECORD_AUDIO"
       ],
-      "package": "com.triovalo.cfd",
-      "config": {
-        "googleMaps": {
-          "apiKey": "API_KEY_GOOGLE_MAPS_KAMU"
-        }
-      }
+      "package": "com.triovalo.cfd"
     },
     "web": {
       "output": "server",

@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
-import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
+import { LeafletMap, type LeafletMapRef } from "@/components/LeafletMap";
 import { router, useFocusEffect } from "expo-router";
 import { useLocationTracking } from "@/hooks/useLocationTracking";
 import { useJustInTimePermissions } from "@/hooks/useJustInTimePermissions";
@@ -104,7 +104,7 @@ export default function LandingPage() {
     distance: number | null;
   } | null>(null);
 
-  const mapRef = useRef<MapView | null>(null);
+  const mapRef = useRef<LeafletMapRef | null>(null);
   const hasCenteredMapRef = useRef(false);
 
   // Muat profil pengguna saat mount
@@ -177,29 +177,13 @@ export default function LandingPage() {
   useEffect(() => {
     if (location && mapRef.current && !hasCenteredMapRef.current) {
       hasCenteredMapRef.current = true;
-      mapRef.current.animateToRegion(
-        {
-          latitude: location.latitude,
-          longitude: location.longitude,
-          latitudeDelta: 0.015,
-          longitudeDelta: 0.015,
-        },
-        500
-      );
+      mapRef.current.centerOn(location.latitude, location.longitude, 15);
     }
   }, [location]);
 
   const handleCenterOnUser = () => {
     if (!location || !mapRef.current) return;
-    mapRef.current.animateToRegion(
-      {
-        latitude: location.latitude,
-        longitude: location.longitude,
-        latitudeDelta: 0.015,
-        longitudeDelta: 0.015,
-      },
-      500
-    );
+    mapRef.current.centerOn(location.latitude, location.longitude, 15);
   };
 
   const handleFitAllReports = () => {
@@ -215,22 +199,7 @@ export default function LandingPage() {
       });
     }
     if (coords.length === 0) return;
-    if (coords.length === 1) {
-      mapRef.current.animateToRegion(
-        {
-          latitude: coords[0].latitude,
-          longitude: coords[0].longitude,
-          latitudeDelta: 0.015,
-          longitudeDelta: 0.015,
-        },
-        500
-      );
-      return;
-    }
-    mapRef.current.fitToCoordinates(coords, {
-      edgePadding: { top: 45, right: 45, bottom: 45, left: 45 },
-      animated: true,
-    });
+    mapRef.current.fitCoords(coords);
   };
 
   // Hapus laporan offline tertentu
@@ -387,15 +356,14 @@ export default function LandingPage() {
               </AnimatedPressableScale>
             )}
 
-            {/* ===== Peta Lokasi User (react-native-maps) ===== */}
+            {/* ===== Peta Lokasi User (OpenStreetMap + Leaflet) ===== */}
             <View style={[styles.mapContainer, { height: mapHeight }]}>
               {location || allReports.length > 0 ? (
                 <>
-                  <MapView
+                  <LeafletMap
                     ref={mapRef}
                     style={styles.map}
-                    provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
-                    initialRegion={{
+                    initialCenter={{
                       latitude:
                         location?.latitude ??
                         allReports[0]?.latitude ??
@@ -404,45 +372,28 @@ export default function LandingPage() {
                         location?.longitude ??
                         allReports[0]?.longitude ??
                         106.8456,
-                      latitudeDelta: 0.025,
-                      longitudeDelta: 0.025,
                     }}
-                    showsUserLocation={Boolean(location)}
-                    showsMyLocationButton={false}
-                  >
-                    {/* Pin Lokasi Merah (Publik Supabase) & Hijau (Draft Offline) */}
-                    {reportsWithDistance.map((report) => (
-                      <Marker
-                        key={report.id}
-                        coordinate={{
-                          latitude: report.latitude,
-                          longitude: report.longitude,
-                        }}
-                        title={report.title}
-                        description={
-                          report.isOffline
-                            ? `[Offline Sandbox] ${report.description}`
-                            : report.description
-                        }
-                        anchor={{ x: 0.5, y: 1 }}
-                        tracksViewChanges={false}
-                        onPress={() => setSelectedReport(report)}
-                      >
-                        <View style={styles.pinWrapper}>
-                          <View
-                            style={[
-                              styles.pinBody,
-                              report.isOffline
-                                ? styles.pinBodyOffline
-                                : styles.pinBodyPublic,
-                            ]}
-                          >
-                            <View style={styles.pinInnerHole} />
-                          </View>
-                        </View>
-                      </Marker>
-                    ))}
-                  </MapView>
+                    initialZoom={14}
+                    userLocation={
+                      location
+                        ? {
+                            latitude: location.latitude,
+                            longitude: location.longitude,
+                          }
+                        : null
+                    }
+                    markers={reportsWithDistance.map((r) => ({
+                      id: r.id,
+                      latitude: r.latitude,
+                      longitude: r.longitude,
+                      title: r.title,
+                      isOffline: r.isOffline,
+                    }))}
+                    onMarkerPress={(id) => {
+                      const found = reportsWithDistance.find((r) => r.id === id);
+                      if (found) setSelectedReport(found);
+                    }}
+                  />
 
                   {/* Tombol Kontrol Peta: Fokus Lokasi Saya & Lihat Semua Titik */}
                   <View style={styles.mapControlsOverlay}>
@@ -796,14 +747,10 @@ export default function LandingPage() {
                       onPress={() => {
                         const target = selectedReport;
                         setSelectedReport(null);
-                        mapRef.current?.animateToRegion(
-                          {
-                            latitude: target.latitude,
-                            longitude: target.longitude,
-                            latitudeDelta: 0.008,
-                            longitudeDelta: 0.008,
-                          },
-                          500
+                        mapRef.current?.centerOn(
+                          target.latitude,
+                          target.longitude,
+                          16
                         );
                       }}
                     >
