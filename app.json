@@ -61,7 +61,10 @@
           "photosPermission": "Izinkan aplikasi mengakses galeri foto untuk melampirkan bukti laporan."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,
